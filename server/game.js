@@ -146,6 +146,9 @@ const SEGMENTS = {
   },
 };
 
+// Hur mycket spelat innehåll som minns per TV.
+const SEEN_MAX = 800;
+
 const shuffle = (arr) => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -155,6 +158,22 @@ const shuffle = (arr) => {
   return a;
 };
 const pick = (arr, n) => shuffle(arr).slice(0, n);
+
+// Minne av vad som spelats på den här TV:n. seen är nycklar, äldst först.
+// Osett innehåll väljs först, sedan det som spelades längst sedan. Slumpen avgör inom samma nivå.
+function freshOrder(arr, keyOf, mem) {
+  if (!mem || !mem.seen || !mem.seen.length) return shuffle(arr);
+  const rank = mem.rank || (mem.rank = new Map(mem.seen.map((k, i) => [k, i])));
+  return shuffle(arr)
+    .map((x, i) => ({ x, r: rank.has(keyOf(x)) ? rank.get(keyOf(x)) : -1, i }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((o) => o.x);
+}
+function freshPick(arr, n, keyOf, mem) {
+  const chosen = freshOrder(arr, keyOf, mem).slice(0, n);
+  if (mem && mem.used) for (const x of chosen) mem.used.push(keyOf(x));
+  return chosen;
+}
 
 function pickInventions(n, pool = inventions) {
   // Fem uppfinningar med minst fem års mellanrum, så att facit är tydligt.
@@ -167,14 +186,17 @@ function pickInventions(n, pool = inventions) {
 }
 
 // Flera omgångar Ordningen utan att samma uppfinning dyker upp två gånger.
-function pickInventionRounds(rounds, n) {
-  let pool = inventions;
+function pickInventionRounds(rounds, n, mem) {
+  // Börja från de uppfinningar som spelats minst nyligen, med marginal så att årtalskravet går att uppfylla.
+  const key = (i) => `ordning:${i.id}`;
+  let pool = freshOrder(inventions, key, mem).slice(0, Math.max(rounds * n * 2, 24));
   const out = [];
   for (let k = 0; k < rounds; k++) {
     const set = pickInventions(n, pool);
     out.push(set);
     const used = new Set(set.map((i) => i.id));
     pool = pool.filter((i) => !used.has(i.id));
+    if (mem && mem.used) for (const i of set) mem.used.push(key(i));
   }
   return out;
 }
@@ -215,24 +237,25 @@ function scramble() {
 const SEGMENT_ORDER = ['skiss', 'ordning', 'kanot', 'zoom', 'narmast', 'pussel', 'labyrint', 'emoji', 'swipe', 'bomb', 'king', 'final'];
 
 // test = null för ett vanligt parti. I testläget: { segments: [...], humanIds: [...] }, en omgång per del.
-function buildPlan(playerIds = [], test = null) {
+// mem = { seen: [...], used: [] }: seen är det TV:n redan spelat, used fylls med det som väljs nu.
+function buildPlan(playerIds = [], test = null, mem = null) {
   const plan = [];
   const want = (type) => !test || test.segments.includes(type);
   const n = (normal) => (test ? 1 : normal);
-  if (want('skiss')) for (const lm of pick(landmarks, n(3))) plan.push({ type: 'skiss', landmark: lm });
-  if (want('ordning')) for (const items of pickInventionRounds(n(3), 5)) plan.push({ type: 'ordning', items });
+  if (want('skiss')) for (const lm of freshPick(landmarks, n(3), (x) => `skiss:${x.id}`, mem)) plan.push({ type: 'skiss', landmark: lm });
+  if (want('ordning')) for (const items of pickInventionRounds(n(3), 5, mem)) plan.push({ type: 'ordning', items });
   // Lagspelen kräver jämnt antal spelare. Lagen lottas om inför varje lagspel.
   const even = playerIds.length >= 2 && playerIds.length % 2 === 0;
   if (want('kanot') && even) plan.push({ type: 'kanot', teams: makeTeams(playerIds) });
-  if (want('zoom')) for (const a of pick(zoomAnimals, n(3))) plan.push({ type: 'zoom', ...zoomRound(a) });
-  if (want('narmast')) for (const q of pick(narmastQs, n(3))) plan.push({ type: 'narmast', q });
-  if (want('pussel')) plan.push({ type: 'pussel', puzzle: pick(puzzles, 1)[0], start: scramble() });
+  if (want('zoom')) for (const a of freshPick(zoomAnimals, n(3), (x) => `zoom:${x.name}`, mem)) plan.push({ type: 'zoom', ...zoomRound(a) });
+  if (want('narmast')) for (const q of freshPick(narmastQs, n(3), (x) => `narmast:${x.id}`, mem)) plan.push({ type: 'narmast', q });
+  if (want('pussel')) plan.push({ type: 'pussel', puzzle: freshPick(puzzles, 1, (x) => `pussel:${x.id}`, mem)[0], start: scramble() });
   if (want('labyrint') && even) {
     plan.push({ type: 'labyrint', maze: M.generate(MAZE_W, MAZE_H), teams: makeTeams(playerIds) });
   }
-  if (want('emoji')) for (const g of pick(emojiRiddles, n(3))) plan.push({ type: 'emoji', ...emojiRound(g) });
+  if (want('emoji')) for (const g of freshPick(emojiRiddles, n(3), (x) => `emoji:${x.answer}`, mem)) plan.push({ type: 'emoji', ...emojiRound(g) });
   if (want('swipe')) {
-    const pair = pick(swipePairs, 1)[0];
+    const pair = freshPick(swipePairs, 1, (x) => `swipe:${x.id}`, mem)[0];
     const words = shuffle([
       ...pick(pair.leftWords, SWIPE_WORDS_PER_SIDE).map((w) => ({ w, side: 'L' })),
       ...pick(pair.rightWords, SWIPE_WORDS_PER_SIDE).map((w) => ({ w, side: 'R' })),
@@ -243,10 +266,10 @@ function buildPlan(playerIds = [], test = null) {
   if (want('king')) {
     // Kingen: en omgång per spelare. I testläget en omgång där du själv är kingen.
     const kings = test ? [(test.humanIds && test.humanIds[0]) || playerIds[0]].filter(Boolean) : shuffle(playerIds);
-    const prompts = pick(kingPrompts, Math.max(1, kings.length));
+    const prompts = freshPick(kingPrompts, Math.max(1, kings.length), (x) => `king:${x}`, mem);
     kings.forEach((kingId, i) => plan.push({ type: 'king', kingId, prompt: prompts[i % prompts.length] }));
   }
-  if (want('final')) for (const q of pick(finalQs, n(5))) plan.push({ type: 'final', q });
+  if (want('final')) for (const q of freshPick(finalQs, n(5), (x) => `final:${x.q}`, mem)) plan.push({ type: 'final', q });
   return plan;
 }
 
@@ -296,6 +319,8 @@ class Room {
     this.hostConnected = false;
     this.lastActivity = Date.now();
     this.lastResults = null;
+    this.seen = []; // nycklar för innehåll som redan spelats på TV:n, äldst först
+    this.onPlayed = null; // anropas med nya nycklar när ett parti planerats
   }
 
   // ---------- spelare ----------
@@ -401,7 +426,11 @@ class Room {
     const test = this.test
       ? { segments: this.test.segments, humanIds: [...this.players.values()].filter((p) => !p.bot).map((p) => p.id) }
       : null;
-    this.plan = buildPlan([...this.players.keys()], test);
+    const mem = { seen: this.seen, used: [] };
+    this.plan = buildPlan([...this.players.keys()], test, mem);
+    const used = new Set(mem.used);
+    this.seen = [...this.seen.filter((k) => !used.has(k)), ...used].slice(-SEEN_MAX);
+    if (this.onPlayed && used.size) this.onPlayed(this, [...used]);
     this.roundIndex = -1;
     this.lastResults = null;
     // Uppvärmningsfrågan finns bara kvar som val på testsidan. Vanliga partier börjar direkt.
@@ -1529,4 +1558,4 @@ function pickKeys(obj, keys) {
   return Object.fromEntries(keys.map((k) => [k, obj[k]]));
 }
 
-module.exports = { Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED };
+module.exports = { SEEN_MAX, freshPick, Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED };

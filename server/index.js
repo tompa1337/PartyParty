@@ -4,7 +4,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const crypto = require('crypto');
-const { Room, SEGMENT_ORDER } = require('./game');
+const { Room, SEGMENT_ORDER, SEEN_MAX } = require('./game');
 const bots = require('./bots');
 
 const PORT = process.env.PORT || 3000;
@@ -95,6 +95,7 @@ function createRoom() {
     scheduleBroadcast(r);
     if (r.test) bots.tick(r);
   });
+  room.onPlayed = (r, keys) => io.to(`tv:${r.code}`).emit('played', keys);
   rooms.set(room.code, room);
   return room;
 }
@@ -118,7 +119,7 @@ io.on('connection', (socket) => {
   let playerId = null;
 
   // TV:n skapar eller återansluter till ett rum.
-  socket.on('host:hello', async ({ code, origin, test } = {}, ack) => {
+  socket.on('host:hello', async ({ code, origin, test, seen } = {}, ack) => {
     const existing = code && rooms.get(String(code).toUpperCase());
     // Ett testrum skapas bara om webbläsaren har loggat in på /test.
     const wantTest = test && isTester(socket.handshake.headers.cookie);
@@ -129,6 +130,10 @@ io.on('connection', (socket) => {
       room.test = { segments: segments.length ? segments : ['warmup', ...SEGMENT_ORDER] };
       bots.addBots(room, Number(test.bots) || 0);
       room.beforeSkip = () => bots.answerNow(room);
+    }
+    // TV:n skickar med vad den redan har spelat, så att nästa parti får nytt innehåll.
+    if (Array.isArray(seen)) {
+      room.seen = seen.filter((k) => typeof k === 'string' && k.length <= 160).slice(-SEEN_MAX);
     }
     role = 'tv';
     room.hostConnected = true;

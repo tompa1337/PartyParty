@@ -93,4 +93,33 @@ module.exports = [
     leftWords: ['Älg', 'Ren', 'Järv', 'Lodjur', 'Lämmel', 'Fjällräv', 'Bäver', 'Mård', 'Grävling', 'Rådjur', 'Hermelin', 'Skogshare', 'Tjäder'],
     rightWords: ['Zebra', 'Giraff', 'Flodhäst', 'Noshörning', 'Gnu', 'Lejon', 'Gepard', 'Struts', 'Okapi', 'Surikat', 'Vårtsvin', 'Hyena', 'Gorilla', 'Schimpans', 'Dromedar'],
   },
+
+  {
+    id: 'instrument-verktyg',
+    left: 'Instrument',
+    right: 'Verktyg',
+    leftWords: ['Ukulele', 'Banjo', 'Fagott', 'Oboe', 'Klarinett', 'Cello', 'Kontrabas', 'Mandolin', 'Xylofon', 'Harpa', 'Dragspel', 'Säckpipa', 'Tuba', 'Trombon', 'Nyckelharpa', 'Kastanjetter'],
+    rightWords: ['Hovtång', 'Polygrip', 'Bändjärn', 'Fogsvans', 'Bågfil', 'Stämjärn', 'Skruvmejsel', 'Hyvel', 'Vattenpass', 'Sticksåg', 'Tumstock', 'Syl', 'Slägga', 'Kofot', 'Brynsten', 'Lödkolv'],
+  },
+  {
+    id: 'lakemedel-pahittat',
+    left: 'Läkemedel',
+    right: 'Påhittat ord',
+    leftWords: ['Ipren', 'Alvedon', 'Treo', 'Panodil', 'Voltaren', 'Nezeril', 'Otrivin', 'Loratadin', 'Cetirizin', 'Omeprazol', 'Losec', 'Imovane', 'Waran', 'Trombyl', 'Bricanyl', 'Lergigan'],
+    rightWords: ['Flurvidon', 'Snogrin', 'Plimax', 'Trassol', 'Kvirpen', 'Bonzelin', 'Morvicol', 'Draxil', 'Skvalderin', 'Pumpelin', 'Grolvex', 'Fjunsol', 'Tirvan', 'Zubbex', 'Kluppol', 'Vrimzid'],
+  },
+  {
+    id: 'frukt-gront',
+    left: 'Frukt',
+    right: 'Grönsak',
+    leftWords: ['Papaya', 'Guava', 'Litchi', 'Granatäpple', 'Passionsfrukt', 'Physalis', 'Kumquat', 'Persimon', 'Nektarin', 'Mandarin', 'Kiwi', 'Mango', 'Ananas', 'Fikon', 'Dadel', 'Plommon'],
+    rightWords: ['Palsternacka', 'Kålrabbi', 'Jordärtskocka', 'Fänkål', 'Mangold', 'Pak choi', 'Rädisa', 'Rotselleri', 'Kronärtskocka', 'Purjolök', 'Sparris', 'Broccoli', 'Blomkål', 'Spenat', 'Rova', 'Kålrot'],
+  },
+  {
+    id: 'stjarnbild-mane',
+    left: 'Stjärnbild',
+    right: 'Måne',
+    leftWords: ['Orion', 'Kassiopeja', 'Andromeda', 'Perseus', 'Pegasus', 'Lyran', 'Svanen', 'Draken', 'Herkules', 'Skorpionen', 'Skytten', 'Lejonet', 'Tvillingarna', 'Oxen', 'Kusken', 'Björnvaktaren'],
+    rightWords: ['Titan', 'Europa', 'Ganymedes', 'Callisto', 'Io', 'Enceladus', 'Triton', 'Fobos', 'Deimos', 'Charon', 'Mimas', 'Rhea', 'Oberon', 'Titania', 'Miranda', 'Dione'],
+  },
 ];

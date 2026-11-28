@@ -27,9 +27,30 @@
   }
   const roomKey = testOpts ? 'pp-tv-test-room' : 'pp-tv-room';
 
+  // Det som redan spelats på den här TV:n sparas, så att nästa parti får nya frågor och bilder.
+  const SEEN_KEY = 'pp-seen';
+  const loadSeen = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  };
+  socket.on('played', (keys) => {
+    if (!Array.isArray(keys)) return;
+    const fresh = new Set(keys);
+    const seen = [...loadSeen().filter((k) => !fresh.has(k)), ...keys].slice(-800);
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+    } catch {
+      // utan lagring väljs innehållet bara slumpmässigt
+    }
+  });
+
   socket.on('connect', () => {
     const saved = sessionStorage.getItem(roomKey);
-    socket.emit('host:hello', { code: saved, origin: location.origin, test: testOpts }, ({ code }) => {
+    socket.emit('host:hello', { code: saved, origin: location.origin, test: testOpts, seen: loadSeen() }, ({ code }) => {
       sessionStorage.setItem(roomKey, code);
     });
   });

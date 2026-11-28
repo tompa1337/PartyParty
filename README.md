@@ -77,6 +77,8 @@ Allt spelläge ligger i minnet på servern, så kör bara **en** instans. Pågå
 
 ## Innehåll
 
+TV:n kommer ihåg vad som spelats (i webbläsarens lagring), och nästa parti väljer helst frågor, bilder och uppmaningar som inte varit med förut. När allt i en del är spelat kommer det som spelades längst sedan tillbaka först. Byter man webbläsare eller rensar den börjar minnet om.
+
 Allt innehåll ligger i `content/` och är lätt att bygga ut:
 
 - `landmarks.js` och `landmarks-more.js`: skisserna som SVG-streck i en ruta på 400 × 300, i den ordning de ritas
@@ -107,6 +109,7 @@ test/simulate.js   helt parti med botar
 test/test-mode.js  testsidan och testläget
 test/labyrint.js   Labyrinten: lag, rörelse och poäng
 test/lagspel.js    Kanotracet och Bombdesarmeringen
+test/variation.js  att spelat innehåll inte upprepas
 ```
 
 Världskartan ritas från [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, fri att använda) som följer med appen. Den behöver ingen nyckel och inget konto.
