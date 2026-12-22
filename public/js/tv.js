@@ -1,5 +1,5 @@
 (function () {
-  const { esc, clock, createSketch, fmt, signed, mult } = window.PP;
+  const { esc, clock, createSketch, fmt, signed } = window.PP;
   const socket = io();
   const $ = (s) => document.querySelector(s);
   const top = $('#top');
@@ -214,8 +214,6 @@
         return buildWarmup(s);
       case 'segment-intro':
         return buildIntro(s);
-      case 'bet':
-        return buildBet(s);
       case 'round-ready':
         stage.innerHTML = `<div class="intro"><p class="kicker">${esc(s.segment.title)}</p><h1 class="round-h"><span class="mark">Omgång ${s.segment.index} av ${s.segment.count}</span></h1></div>`;
         return;
@@ -300,7 +298,7 @@
         <h1><span class="mark">${esc(seg.title)}</span></h1>
         <p class="n soft">${seg.count > 1 ? `${seg.count} omgångar` : 'En omgång'}. ${
           seg.type === 'final'
-            ? 'Satsa före varje fråga.'
+            ? `Snabbast rätt svar får ${s.players.length * 100} poäng.`
             : TEAM_GAMES.includes(seg.type)
               ? `Lagkamraterna delar på poängen. Vinnarlaget får ${(2 * s.players.length - 1) * 50} poäng var.`
               : `Etta får ${s.players.length * 100} poäng, sist får 100.`
@@ -310,23 +308,13 @@
       </div>`;
   }
 
-  function buildBet(s) {
-    const r = s.round || {};
-    stage.innerHTML = `
-      <div class="betting">
-        <h1>Satsa!</h1>
-        <p class="cat">Kategori <b><span class="mark">${esc(r.category)}</span></b></p>
-        <p class="sub">Snabbast rätt svar får satsningen ×2 och sist ×0. Fel svar förlorar hela satsningen.</p>
-      </div>`;
-  }
-
   // ---------- spel ----------
   function buildPlay(s) {
     const r = s.round;
     if (!r) return;
     if (r.type === 'skiss') {
       stage.innerHTML = `<div class="sketch-wrap sheet" id="sk"></div><p class="sub">Vad är det här? Sätt din nål på kartan i mobilen.</p>`;
-      sketch = createSketch($('#sk'), r.paths, r.transform);
+      sketch = createSketch($('#sk'), r.paths, r.fills);
       drawMs = r.drawMs;
       drawStart = performance.now() - r.drawElapsedMs;
       requestAnimationFrame(drawLoop);
@@ -375,7 +363,7 @@
             <p class="sub">Skriv ditt svar i mobilen. En gissning, och tidigt rätt slår sent. Fel svar ger sista plats.</p>
             <div class="zoom-who" id="zw"></div></div>
         </div>`;
-      startZoom($('#zv'), r, s.roundIndex);
+      startZoom($('#zv'), r);
       updateZoomWho(s);
     } else if (r.type === 'emoji') {
       stage.innerHTML = `
@@ -471,70 +459,54 @@
     );
   }
 
-  // Bilden läggs in som SVG och zoomas genom att krympa viewBox, så att den är skarp hela vägen.
+  // Djuren finns som tre bilder var: hela, närmare och närbild. Närbilden visas först och tonas över
+  // till nästa bild när zoomen backar ut, så att päls och fjäll är skarpa hela vägen.
   const ZOOM_MAX = 14;
-  async function startZoom(box, r, seed) {
+  // [bildens bredd som andel av hela, tona ut från och till den här vyn]
+  const ZOOM_LEVELS = [
+    [1, Infinity, Infinity],
+    [0.42, 0.18, 0.22],
+    [0.14, 0.082, 0.1],
+  ];
+  const zoomImg = (img, level) => `/animals/${encodeURIComponent(img)}-${level}.webp`;
+
+  function startZoom(box, r) {
     const me = (anim = {});
-    let svgText;
-    try {
-      svgText = await (await fetch(`/vendor/twemoji/${r.img}`)).text();
-    } catch {
-      return;
-    }
-    if (anim !== me || !box.isConnected) return;
-    box.innerHTML = svgText;
-    const svg = box.querySelector('svg');
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-    const focal = await focalPoint(svgText, seed);
     const start = performance.now() - (r.elapsedMs || 0);
+    const canvas = document.createElement('canvas');
+    box.innerHTML = '';
+    box.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    const [fx, fy] = r.focus || [0.5, 0.5];
+    const pics = ZOOM_LEVELS.map((_, level) => {
+      const im = new Image();
+      im.src = zoomImg(r.img, level);
+      return im;
+    });
     const loop = (now) => {
       if (anim !== me || !box.isConnected) return;
+      const size = Math.min(1400, Math.round(box.clientWidth * (window.devicePixelRatio || 1)));
+      if (size && canvas.width !== size) canvas.width = canvas.height = size;
       const t = Math.min(1, (now - start) / r.zoomMs);
-      const scale = Math.pow(ZOOM_MAX, 1 - t);
-      const w = 36 / scale;
-      const k = (w - 36 / ZOOM_MAX) / (36 - 36 / ZOOM_MAX);
-      const cx = focal.x + (18 - focal.x) * k;
-      const cy = focal.y + (18 - focal.y) * k;
-      svg.setAttribute('viewBox', `${(cx - w / 2).toFixed(3)} ${(cy - w / 2).toFixed(3)} ${w.toFixed(3)} ${w.toFixed(3)}`);
-      if (t < 1) requestAnimationFrame(loop);
+      const w = Math.pow(ZOOM_MAX, t - 1); // synlig andel av bilden
+      const k = (w - 1 / ZOOM_MAX) / (1 - 1 / ZOOM_MAX);
+      const cx = fx + (0.5 - fx) * k;
+      const cy = fy + (0.5 - fy) * k;
+      ctx.imageSmoothingQuality = 'high';
+      ZOOM_LEVELS.forEach(([width, from, to], level) => {
+        const im = pics[level];
+        const alpha = level === 0 ? 1 : Math.max(0, Math.min(1, (to - w) / (to - from)));
+        if (!alpha || !im.complete || !im.naturalWidth) return;
+        const x0 = level === 0 ? 0 : fx - width / 2;
+        const y0 = level === 0 ? 0 : fy - width / 2;
+        const px = im.naturalWidth / width;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(im, (cx - w / 2 - x0) * px, (cy - w / 2 - y0) * px, w * px, w * px, 0, 0, canvas.width, canvas.height);
+      });
+      ctx.globalAlpha = 1;
+      if (t < 1 || pics.some((im) => !im.complete)) requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
-  }
-
-  // En punkt på djuret där något händer (kant mellan färger, ett öga), inte en enfärgad yta.
-  // Väljs med ett fast frö så att alla TV-flikar visar samma.
-  function focalPoint(svgText, seed) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const N = 72;
-        const c = document.createElement('canvas');
-        c.width = c.height = N;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, N, N);
-        const d = ctx.getImageData(0, 0, N, N).data;
-        const at = (x, y) => (y * N + x) * 4;
-        const solid = (x, y) => d[at(x, y) + 3] > 200;
-        const diff = (x0, y0, x1, y1) => {
-          const a = at(x0, y0);
-          const b = at(x1, y1);
-          return Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]);
-        };
-        const pts = [];
-        for (let y = 6; y < N - 6; y++)
-          for (let x = 6; x < N - 6; x++) {
-            // Mitt i djuret (helt täckt runt om) och med en färgskiftning i närheten.
-            if (!(solid(x, y) && solid(x - 5, y) && solid(x + 5, y) && solid(x, y - 5) && solid(x, y + 5))) continue;
-            const v = diff(x - 4, y, x + 4, y) + diff(x, y - 4, x, y + 4);
-            if (v > 120) pts.push([x, y]);
-          }
-        if (!pts.length) return resolve({ x: 18, y: 18 });
-        const p = pts[Math.floor(((Math.sin(seed * 9301 + 49297) + 1) / 2) * pts.length) % pts.length];
-        resolve({ x: ((p[0] + 0.5) / N) * 36, y: ((p[1] + 0.5) / N) * 36 });
-      };
-      img.onerror = () => resolve({ x: 18, y: 18 });
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
-    });
   }
 
   function startEmoji(row, r) {
@@ -884,7 +856,7 @@
     if (!d || (round.type === 'final' && d.choice == null)) return '<span class="soft">Inget svar</span>';
     switch (round.type) {
       case 'skiss':
-        return `${fmt(d.km)} km <span class="soft">· låst vid ${d.drawnPct} %</span>`;
+        return `<b>${fmt(d.score)}</b> <span class="soft">· ${fmt(d.km)} km efter ${d.seconds} s</span>`;
       case 'ordning':
         return `${d.exact} av 5 på rätt plats`;
       case 'narmast':
@@ -948,7 +920,6 @@
           <td class="pl1">${isFinal && !(r.detail && r.detail.right) ? '<span class="bad">✗</span>' : `<span>${r.place}</span>`}</td>
           <td>${esc(r.emoji)} ${esc(r.name)}</td>
           <td class="ans">${answerText(s.round, r)}</td>
-          ${isFinal ? `<td class="n">${fmt(r.bet)}</td><td class="n">${mult(r.multiplier)}</td>` : ''}
           <td class="d ${r.delta > 0 ? 'ok' : r.delta < 0 ? 'bad' : ''}">${signed(r.delta)}</td>
           <td class="tot">${fmt(r.after)}</td>
         </tr>`
@@ -956,7 +927,7 @@
       .join('');
     return `<div class="res sheet">
       <table>
-        <tr><th>${isFinal ? '' : 'Plats'}</th><th>Spelare</th><th>Svar</th>${isFinal ? '<th>Satsat</th><th></th>' : ''}<th style="text-align:right">Poäng</th><th style="text-align:right">Totalt</th></tr>
+        <tr><th>Plats</th><th>Spelare</th><th>Svar</th><th style="text-align:right">Poäng</th><th style="text-align:right">Totalt</th></tr>
         ${rows}
       </table>
       <div class="wait"><span>${waitText(s)}</span><button class="quiet" id="next">Nästa</button></div>
@@ -1013,7 +984,7 @@
           .join(' ');
       const pic =
         r.type === 'zoom'
-          ? `<div class="zoom-view small sheet"><img src="/vendor/twemoji/${esc(r.img)}" alt=""></div>`
+          ? `<div class="zoom-view small sheet"><img src="${zoomImg(r.img, 0)}" alt=""></div>`
           : `<div class="emo-row small">${r.imgs.map((f) => `<img class="on" src="/vendor/twemoji/${esc(f)}" alt="">`).join('')}</div>`;
       left = `<h2><span class="mark">${esc(r.type === 'zoom' ? r.name : r.answer)}</span></h2>${pic}${
         r.type === 'zoom' ? '' : `<div class="opts one">${optsHtml(r.options, r.correct, who)}</div>`
@@ -1044,7 +1015,7 @@
           .map((x) => esc(x.emoji))
           .join(' ');
       left = `<p class="sub">${esc(r.category)}</p><p class="prompt">${esc(r.q)}</p>
-        <div class="opts">${r.options
+        <div class="opts one">${r.options
           .map(
             (o, i) =>
               `<div class="opt sheet ${i === r.correct ? 'right' : 'wrong'}"><span class="k">${'ABCD'[i]}</span>${esc(o)}<span class="who">${who(i)}</span></div>`

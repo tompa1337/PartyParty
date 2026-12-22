@@ -131,7 +131,17 @@ function teamRoom(type) {
   const TW = require('../server/twemoji');
   const zoom = require('../content/zoom');
   const riddles = require('../content/emojigator');
-  for (const a of zoom) assert(TW.exists(a.emoji), `bild saknas för ${a.name}`);
+  const fs = require('fs');
+  const path = require('path');
+  for (const a of zoom) {
+    for (const level of [0, 1, 2]) assert(fs.existsSync(path.join(__dirname, '../public/animals', `${a.img}-${level}.webp`)), `bild ${level} saknas för ${a.name}`);
+    assert(a.focus.length === 2 && a.focus.every((v) => v > 0 && v < 1), `fel fokus för ${a.name}`);
+  }
+  const places = require('../content/landmarks');
+  for (const p of places) {
+    assert(p.paths && p.paths.length && p.fills.length, `bild saknas för ${p.name}`);
+    for (const d of [...p.paths.map((x) => (Array.isArray(x) ? x[0] : x)), ...p.fills.map((x) => x[0])]) assert(/^M/.test(d) && !/NaN|undefined/.test(d), `trasigt streck i ${p.name}`);
+  }
   for (const g of riddles) for (const e of g.emojis) assert(TW.exists(e), `bild saknas i ${g.answer}: ${e}`);
   assert.strictEqual(new Set(zoom.map((a) => a.name)).size, zoom.length, 'djurnamn ska vara unika');
   for (let i = 0; i < 200; i++) {

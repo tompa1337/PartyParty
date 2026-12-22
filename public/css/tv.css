@@ -91,15 +91,10 @@ body.tv {
 /* Skissen: varma ljusa linjer mot mörkret, som en neonskylt som tänds. */
 .sketch-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 1.4rem; background: radial-gradient(ellipse at 50% 60%, #2a2358, #18143a 75%); }
 .sketch-wrap svg { width: 100%; height: 100%; max-height: 72vh; overflow: visible; }
-svg.sketch path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-svg.sketch path.main { stroke: #ffe9c4; stroke-width: 2.2; filter: drop-shadow(0 0 3px rgba(255, 181, 71, 0.9)); }
-svg.sketch path.ghost { stroke: var(--glow); stroke-width: 6; opacity: .14; }
-
-/* Satsning */
-.betting { margin: auto 0; }
-.betting h1 { font-size: 8rem; letter-spacing: -0.04em; }
-.betting .cat { font-size: 2rem; margin-top: 1.4rem; color: var(--soft); }
-.betting .cat b { font-family: var(--display); font-weight: 800; font-size: 5.5rem; display: block; margin-top: .4rem; color: var(--text); }
+svg.sketch path:not(.fill) { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+svg.sketch path.main { stroke: #ffe9c4; }
+svg.sketch path.fine { opacity: .75; }
+svg.sketch path.ghost { stroke: var(--glow); stroke-width: 7; opacity: .13; }
 
 /* Ordningen */
 .cards { display: flex; gap: 1.2rem; flex-wrap: wrap; }
@@ -144,7 +139,6 @@ svg.sketch path.ghost { stroke: var(--glow); stroke-width: 6; opacity: .14; }
 .res tr.row.first td.pl1 span { background: var(--glow); box-shadow: 0 0 16px rgba(255, 181, 71, 0.6); }
 .res td.ans { white-space: normal; font-size: 1.1rem; line-height: 1.3; font-weight: 400; }
 .res td.ans .soft { white-space: nowrap; }
-.res td.n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--soft); }
 .res td.pl1 span { display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: rgba(255, 255, 255, 0.08); font-family: var(--display); font-weight: 800; font-size: 1.3rem; }
 .res td.d { font-family: var(--display); font-weight: 800; font-size: 1.6rem; text-align: right; }
 .res td.tot { font-family: var(--display); font-weight: 800; font-size: 1.9rem; text-align: right; padding-left: 1.2rem; }
@@ -249,9 +243,9 @@ body.tv.wide #rail-wrap { display: none; }
 
 /* Zoomen */
 .zoom-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.4rem; align-items: center; flex: 1; min-height: 0; }
-.zoom-view { aspect-ratio: 1; max-height: 64vh; width: 100%; overflow: hidden; background: #f7f3ff; padding: 0; border-radius: 26px; }
-.zoom-view svg, .zoom-view img { display: block; width: 100%; height: 100%; }
-.zoom-view.small { max-width: 22rem; padding: 1.4rem; }
+.zoom-view { aspect-ratio: 1; max-height: 64vh; width: 100%; overflow: hidden; background: #2a2358; padding: 0; border-radius: 26px; }
+.zoom-view canvas, .zoom-view img { display: block; width: 100%; height: 100%; }
+.zoom-view.small { max-width: 24rem; }
 .zoom-who { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 2rem; }
 .zoom-who .chip { padding: .5rem 1rem; font-size: 1.3rem; border-radius: 999px; }
 .zoom-who .chip.done { box-shadow: inset 0 0 0 2px var(--glow); }

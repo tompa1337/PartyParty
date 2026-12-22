@@ -24,7 +24,6 @@ const DUR = {
   countdown: 3000,
   roundReady: 3500,
   segmentIntro: 9000,
-  bet: 20000,
   skissDraw: 45000,
   skissGrace: 10000,
   ordning: 45000,
@@ -49,7 +48,6 @@ const DUR = {
 };
 
 const START_POINTS = 0;
-const RESCUE_POINTS = 50;
 const SWIPE_WORDS_PER_SIDE = 10;
 
 // Labyrinten
@@ -72,7 +70,7 @@ const SEGMENTS = {
     rules: [
       'En känd plats ritas upp streck för streck',
       'Sätt din nål på kartan och tryck Lås när du tror att du vet',
-      'Ju närmare och ju snabbare, desto bättre',
+      `Du börjar på 1000. Varje sekund kostar ${S.SKISS_PER_SECOND} och varje km bort kostar 1, men de första ${S.SKISS_FREE_KM} km är gratis`,
     ],
   },
   ordning: {
@@ -139,9 +137,9 @@ const SEGMENTS = {
   final: {
     title: 'Finalen',
     rules: [
-      'Fem frågor, du ser kategorin först och satsar sedan',
-      'Snabbast rätt svar får satsningen ×2, sist ×0',
-      'Fel svar förlorar hela satsningen',
+      'Fem frågor med fyra svar att välja mellan',
+      'Snabbast rätt svar får mest poäng, sedan 100 mindre för varje plats',
+      'Fel svar ger 0 poäng',
     ],
   },
 };
@@ -283,7 +281,7 @@ function fourOptions(right, pool, sameGroup) {
 
 const ZOOM_GUESSES = 1;
 function zoomRound(animal) {
-  return { animal, img: TW.file(animal.emoji), names: [animal.name, ...(animal.alt || [])] };
+  return { animal, img: animal.img, names: [animal.name, ...(animal.alt || [])] };
 }
 
 function emojiRound(riddle) {
@@ -464,7 +462,6 @@ class Room {
     this.round = {
       type: spec.type,
       spec,
-      bets: new Map(),
       answers: new Map(),
       next: new Set(),
       votes: new Map(),
@@ -478,44 +475,12 @@ class Room {
     }
   }
 
-  // Satsning finns bara i finalen. Övriga omgångar startar direkt.
   startRound() {
-    if (this.round.type === 'final') return this.startBet();
     return this.startPlay();
-  }
-
-  startBet() {
-    // Den som står på noll får 50 poäng att spela med, så att ingen är utslagen resten av kvällen.
-    this.round.rescued = new Set();
-    for (const p of this.players.values()) {
-      if (p.points <= 0) {
-        p.points = RESCUE_POINTS;
-        this.round.rescued.add(p.id);
-      }
-    }
-    this.setPhase('bet', T(DUR.bet), () => this.startPlay());
-  }
-
-  placeBet(playerId, amount) {
-    const p = this.players.get(playerId);
-    if (!p || this.phase !== 'bet') return;
-    const lim = S.betLimits(p.points);
-    const a = Math.round(Number(amount));
-    if (!Number.isFinite(a)) return;
-    this.round.bets.set(playerId, S.clamp(a, lim.min, lim.max));
-    this.changed();
-    this.checkProgress();
-  }
-
-  betFor(p) {
-    if (this.round.bets.has(p.id)) return this.round.bets.get(p.id);
-    return S.betLimits(p.points).min;
   }
 
   startPlay() {
     const r = this.round;
-    // Den som inte hann satsa i finalen satsar 0.
-    if (r.type === 'final') for (const p of this.players.values()) if (!r.bets.has(p.id)) r.bets.set(p.id, this.betFor(p));
     const now = Date.now();
     r.playStart = now;
     switch (r.type) {
@@ -908,7 +873,6 @@ class Room {
     if (this.beforeSkip) this.beforeSkip();
     if (this.phase === 'countdown') return this.test.segments.includes('warmup') ? this.startWarmup() : this.nextRound();
     if (this.phase === 'warmup') return this.revealWarmup();
-    if (this.phase === 'bet') return this.startPlay();
     if (this.phase === 'play') return this.endPlay();
     if (this.phase === 'vote') {
       this.round.voteDone = true;
@@ -924,7 +888,6 @@ class Room {
     if (this.phase === 'lobby') return this.maybeStart();
     if (this.phase === 'warmup' && ps.every((p) => r.answers.has(p.id))) return this.revealWarmup();
     if (this.phase === 'warmup-reveal' && ps.every((p) => r.next.has(p.id))) return this.nextRound();
-    if (this.phase === 'bet' && ps.every((p) => r.bets.has(p.id))) return this.startPlay();
     if (this.phase === 'play') {
       if (r.type === 'pussel') {
         if (ps.every((p) => r.boards.get(p.id) && r.boards.get(p.id).solvedAt)) return this.endPlay();
@@ -958,14 +921,12 @@ class Room {
       rows = this.kingResults(r, players);
     } else if (r.type === 'final') {
       const correct = r.spec.q.correct;
-      rows = S.finalPayout(
+      rows = S.finalPoints(
         players.map((p) => {
           const a = r.answers.get(p.id);
-          const bet = r.bets.get(p.id) || 0;
           const right = !!a && a.choice === correct;
           return {
             id: p.id,
-            bet,
             right,
             perf: right ? 1 : 0,
             tiebreak: a ? a.at - r.playStart : Infinity,
@@ -976,19 +937,19 @@ class Room {
     } else {
       const entries = players.map((p) => {
         const a = r.answers.get(p.id);
-        const base = { id: p.id, bet: null };
+        const base = { id: p.id };
         switch (r.type) {
           case 'skiss': {
-            if (!a) return { ...base, perf: -1, tiebreak: Infinity, detail: null };
+            if (!a) return { ...base, perf: -Infinity, tiebreak: Infinity, detail: null };
             const km = S.haversineKm(a.lat, a.lon, r.spec.landmark.lat, r.spec.landmark.lon);
             const at = a.locked ? a.at : end;
-            const progress = (at - r.playStart) / r.drawMs;
-            const score = S.skissScore(km, progress);
+            const seconds = (at - r.playStart) / SCALE / 1000;
+            const perf = S.skissScore(km, seconds);
             return {
               ...base,
-              perf: score,
+              perf,
               tiebreak: at - r.playStart,
-              detail: { lat: a.lat, lon: a.lon, km: Math.round(km), score, drawnPct: Math.round(S.clamp(progress, 0, 1) * 100) },
+              detail: { lat: a.lat, lon: a.lon, km: Math.round(km), seconds: Math.round(seconds), score: Math.max(0, perf) },
             };
           }
           case 'ordning': {
@@ -1125,7 +1086,7 @@ class Room {
       if (p.id === kingId) continue;
       const a = r.answers.get(p.id);
       if (!a) {
-        rows.push({ id: p.id, bet: null, delta: 0, detail: { text: null, verdict: 'none' } });
+        rows.push({ id: p.id, delta: 0, detail: { text: null, verdict: 'none' } });
         continue;
       }
       let match = false;
@@ -1145,9 +1106,9 @@ class Room {
       }
       if (match) same++;
       const verdict = invalid ? 'invalid' : match ? 'same' : 'different';
-      rows.push({ id: p.id, bet: null, delta: match || invalid ? -100 : 100, detail: { text: a.text, verdict, voted } });
+      rows.push({ id: p.id, delta: match || invalid ? -100 : 100, detail: { text: a.text, verdict, voted } });
     }
-    rows.push({ id: kingId, bet: null, delta: 100 * same, detail: { text: kingA ? kingA.text : null, verdict: 'king', same } });
+    rows.push({ id: kingId, delta: 100 * same, detail: { text: kingA ? kingA.text : null, verdict: 'king', same } });
     // Placering efter vem som tjänade mest i omgången.
     const ranked = S.rankGroups(rows.map((x) => ({ ...x, perf: x.delta, tiebreak: 0 })));
     const out = [];
@@ -1195,8 +1156,6 @@ class Room {
         return p.ready ? 'ready' : 'waiting';
       case 'warmup':
         return r.answers.has(p.id) ? 'done' : 'waiting';
-      case 'bet':
-        return r.bets.has(p.id) ? 'done' : 'waiting';
       case 'round-ready':
         return null;
       case 'play': {
@@ -1295,13 +1254,6 @@ class Room {
       return v;
     }
     v.round = this.roundPublic(r, false, p);
-    if (r.type === 'final' && (this.phase === 'bet' || this.phase === 'segment-intro')) {
-      v.betLimits = S.betLimits(p.points);
-      v.myBet = r.bets.has(p.id) ? r.bets.get(p.id) : null;
-      v.rescued = !!(r.rescued && r.rescued.has(p.id));
-    } else if (r.bets.has(p.id)) {
-      v.myBet = r.bets.get(p.id);
-    }
     if (this.phase === 'play') {
       const a = r.answers.get(p.id);
       v.myAnswer = a ? { ...a } : null;
@@ -1327,7 +1279,7 @@ class Room {
           o.drawMs = r.drawMs;
           if (forTv || reveal) {
             o.paths = spec.landmark.paths;
-            o.transform = spec.landmark.transform || null;
+            o.fills = spec.landmark.fills;
           }
         }
         if (reveal) Object.assign(o, pickKeys(spec.landmark, ['name', 'place', 'lat', 'lon', 'fact']));
@@ -1388,7 +1340,7 @@ class Room {
         if (this.phase === 'play') {
           o.elapsedMs = Math.round((now - r.playStart) / SCALE);
           o.zoomMs = DUR.zoom;
-          if (forTv) o.img = spec.img;
+          if (forTv) Object.assign(o, { img: spec.img, focus: spec.animal.focus });
         }
         if (reveal) Object.assign(o, { img: spec.img, name: spec.animal.name });
         return o;
@@ -1536,8 +1488,6 @@ class Room {
       name: byId[row.id] ? byId[row.id].name : '?',
       emoji: byId[row.id] ? byId[row.id].emoji : '',
       place: row.place || null,
-      multiplier: row.multiplier != null ? row.multiplier : null,
-      bet: row.bet,
       delta: row.delta,
       before: row.before,
       after: row.after,

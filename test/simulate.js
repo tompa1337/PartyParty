@@ -11,12 +11,10 @@ const URL = `http://localhost:${process.env.PORT}`;
 const N = 3;
 const seenPhases = new Set();
 const seenTypes = new Set();
-let sawRescue = false;
 let puzzleSolvedRows = 0;
 const kingRounds = new Set();
 let sawVote = false;
 const ordningRounds = new Set();
-let betOutsideFinal = false;
 
 function bot(name, code, behaviour, emoji) {
   return new Promise((resolve, reject) => {
@@ -53,17 +51,6 @@ function bot(name, code, behaviour, emoji) {
           if (st.round && st.round.type === 'pussel' && st.myResult.detail && st.myResult.detail.solved) puzzleSolvedRows++;
         }
         setTimeout(() => s.emit('player:next'), 5);
-      } else if (st.phase === 'bet' && st.round && st.round.type !== 'final') {
-        betOutsideFinal = true;
-      } else if (st.phase === 'bet' && st.betLimits) {
-        if (st.rescued) {
-          sawRescue = true;
-          assert.strictEqual(st.me.points, 50, 'räddning ska ge 50 poäng');
-        }
-        done.add(key);
-        const { min, max } = st.betLimits;
-        const amt = behaviour === 'allin' ? max : min + Math.floor(Math.random() * (max - min + 1));
-        s.emit('player:bet', { amount: amt });
       } else if (st.phase === 'play' && st.round) {
         const t = st.round.type;
         seenTypes.add(t);
@@ -170,13 +157,13 @@ function swipeStep(s, st, behaviour) {
   assert.strictEqual(final.standings.length, N);
   assert(!seenPhases.has('warmup'), 'vanliga partier ska inte ha uppvärmningsfrågan');
   for (const t of ['skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'emoji', 'swipe', 'king', 'final']) assert(seenTypes.has(t), `segment ${t} spelades inte`);
-  for (const ph of ['countdown', 'segment-intro', 'round-ready', 'bet', 'play', 'reveal', 'podium']) {
+  for (const ph of ['countdown', 'segment-intro', 'round-ready', 'play', 'reveal', 'podium']) {
     assert(seenPhases.has(ph), `fas ${ph} saknas`);
   }
   assert(final.standings.every((s) => s.points >= 0));
   assert.strictEqual(ordningRounds.size, 3, 'Ordningen ska ha tre omgångar');
   assert.strictEqual(kingRounds.size, N, 'Kingen ska ha en omgång per spelare');
-  assert(!betOutsideFinal, 'satsning ska bara finnas i finalen');
+  assert(!seenPhases.has('bet'), 'satsningen är borttagen');
   assert(lastTv && lastTv.qr && lastTv.qr.startsWith('data:image/png'), 'QR saknas på TV:n');
 
   // Poänglogik
@@ -190,34 +177,41 @@ function swipeStep(s, st, behaviour) {
     { id: 'c', perf: 1, tiebreak: 1 },
   ]);
   assert.deepStrictEqual(ppTie.map((x) => x.delta), [250, 250, 100]);
-  // Finalen: ×2 till ×0 bland rätt svar efter snabbhet, fel svar ×0.
-  const fp = S.finalPayout([
-    { id: 'a', perf: 1, tiebreak: 1, bet: 100, right: true },
-    { id: 'b', perf: 1, tiebreak: 2, bet: 100, right: true },
-    { id: 'c', perf: 1, tiebreak: 3, bet: 100, right: true },
-    { id: 'd', perf: 0, tiebreak: 1, bet: 100, right: false },
+  // Finalen: snabbast rätt får 100 × antal spelare, sedan 100 mindre per plats. Fel svar ger 0 även om det kom först.
+  const fp = S.finalPoints([
+    { id: 'd', perf: 0, tiebreak: 1, right: false },
+    { id: 'b', perf: 1, tiebreak: 3, right: true },
+    { id: 'a', perf: 1, tiebreak: 2, right: true },
+    { id: 'c', perf: 1, tiebreak: 4, right: true },
   ]);
-  assert.deepStrictEqual(fp.map((x) => x.delta), [100, 33, -33, -100]);
-  const lone = S.finalPayout([
-    { id: 'a', perf: 0, tiebreak: 1, bet: 100, right: false },
-    { id: 'b', perf: 0, tiebreak: 2, bet: 100, right: false },
+  assert.deepStrictEqual(fp.map((x) => [x.id, x.delta]), [['a', 400], ['b', 300], ['c', 200], ['d', 0]]);
+  const lone = S.finalPoints([
+    { id: 'a', perf: 0, tiebreak: 1, right: false },
+    { id: 'b', perf: 0, tiebreak: Infinity, right: false },
   ]);
-  assert.deepStrictEqual(lone.map((x) => x.delta), [-100, -100]);
+  assert.deepStrictEqual(lone.map((x) => x.delta), [0, 0]);
   // Träffsäkerhet går alltid före snabbhet.
   const acc = S.placementPoints([
     { id: 'slowRight', perf: 15, tiebreak: 9000 },
     { id: 'fastWrong', perf: 12, tiebreak: 100 },
   ]);
   assert.strictEqual(acc[0].id, 'slowRight', 'fler rätt ska slå snabbare');
-  assert.strictEqual(S.skissScore(5, 0.05), 100);
-  assert.strictEqual(S.skissScore(5, 1), 40);
-  assert.strictEqual(S.skissScore(2500, 0), 0);
+  // Skissen: avstånd och tid i samma formel. [km, sekunder] för vinnaren först, sedan förloraren.
+  for (const [win, lose, why] of [
+    [[72, 43], [527, 23], 'rätt stad sent slår fel del av landet tidigt'],
+    [[20, 45], [343, 3], 'Paris sent slår London direkt'],
+    [[90, 9], [5, 36], 'rätt plats: snabbast vinner'],
+    [[180, 8], [10, 40], 'slarvig nål men mycket snabbare vinner'],
+    [[320, 5], [300, 40], 'nästan lika nära: snabbast vinner'],
+    [[2100, 40], [9000, 2], 'långt bort: närmast vinner'],
+  ])
+    assert(S.skissScore(...win) > S.skissScore(...lose), why);
+  assert.strictEqual(S.skissScore(50, 0), 1000);
+  assert.strictEqual(S.skissScore(50, 55), 775, 'tiden kostar inget mer när bilden är klar');
   assert.strictEqual(S.ordningScore(['a', 'b', 'c'], ['a', 'c', 'b']), 60);
   assert.strictEqual(S.narmastPoints(330, 335), 30);
   assert.strictEqual(S.narmastPoints(0, 400), 0);
-  assert.deepStrictEqual(S.betLimits(1000), { min: 0, max: 1000 });
 
-  // Räddning: den som står på noll får 50 poäng när det är dags att satsa.
   const { Room } = require('../server/game');
   const room = new Room('TEST', () => {});
   const a = room.addOrRejoin({ name: 'A', emoji: '🦊' }).player;
@@ -225,13 +219,26 @@ function swipeStep(s, st, behaviour) {
   // Samma figur får inte väljas två gånger.
   const dup = room.addOrRejoin({ name: 'C', emoji: a.emoji });
   assert(dup.error && dup.emojiTaken, 'dubbel figur ska nekas');
-  room.plan = [{ type: 'final', q: { category: 'Test', q: '?', options: ['a', 'b'], correct: 0 } }];
+  // Skissen genom hela spelet: rätt stad sent slår fel del av landet tidigt.
+  const b = [...room.players.values()][1];
+  const place = { id: 'x', name: 'X', place: 'X', fact: '', lat: 55, lon: 37, paths: [] };
+  room.plan = [{ type: 'skiss', landmark: place }, { type: 'final', q: { category: 'Test', q: '?', options: ['a', 'b'], correct: 0 } }];
   room.roundIndex = 0;
-  room.round = { type: 'final', spec: room.plan[0], bets: new Map(), answers: new Map(), next: new Set() };
-  a.points = 0;
-  room.startBet();
-  assert.strictEqual(a.points, 50, 'räddning ska ge 50 poäng');
-  assert(room.playerView(a).rescued, 'mobilen ska få veta om räddningen');
+  room.round = { type: 'skiss', spec: room.plan[0], answers: new Map(), next: new Set() };
+  room.phase = 'play';
+  Object.assign(room.round, { playStart: Date.now() - 1000, drawMs: 1000 });
+  room.round.answers.set(a.id, { lat: 55 + 72 / 111.2, lon: 37, at: Date.now(), locked: true });
+  room.round.answers.set(b.id, { lat: 55 + 527 / 111.2, lon: 37, at: Date.now() - 800, locked: true });
+  room.endPlay();
+  assert.deepStrictEqual([a.points, b.points], [200, 100], 'rätt stad ska vinna Skissen');
+  // Finalen går direkt till frågan och fel svar kostar inget.
+  room.roundIndex = 1;
+  room.round = { type: 'final', spec: room.plan[1], answers: new Map(), next: new Set() };
+  room.startRound();
+  assert.strictEqual(room.phase, 'play', 'finalen ska gå direkt till frågan');
+  room.answer(b.id, { choice: 1 });
+  room.answer(a.id, { choice: 0 });
+  assert.deepStrictEqual([a.points, b.points], [400, 100], 'rätt svar ger 200 med två spelare, fel ger 0');
   clearTimeout(room.timer);
 
   // Pusslet: blandningen ska alltid gå att lösa och en löst bricka-följd ska ge löst bräde.
@@ -260,7 +267,7 @@ function swipeStep(s, st, behaviour) {
     const z = kr.addOrRejoin({ name: 'Z', emoji: '🦊' }).player;
     kr.plan = [{ type: 'king', kingId: k.id, prompt: 'Något i ansiktet' }];
     kr.roundIndex = 0;
-    kr.round = { type: 'king', spec: kr.plan[0], bets: new Map(), answers: new Map(), next: new Set(), votes: new Map() };
+    kr.round = { type: 'king', spec: kr.plan[0], answers: new Map(), next: new Set(), votes: new Map() };
     kr.phase = 'play';
     kr.round.answers.set(k.id, { text: 'Glasögon', locked: true });
     kr.round.answers.set(x.id, { text: 'glasögonen', locked: true }); // automatiskt samma
@@ -285,7 +292,7 @@ function swipeStep(s, st, behaviour) {
     const z = kr.addOrRejoin({ name: 'Z', emoji: '🦊' }).player;
     kr.plan = [{ type: 'king', kingId: k.id, prompt: 'En frukt' }];
     kr.roundIndex = 0;
-    kr.round = { type: 'king', spec: kr.plan[0], bets: new Map(), answers: new Map(), next: new Set(), votes: new Map() };
+    kr.round = { type: 'king', spec: kr.plan[0], answers: new Map(), next: new Set(), votes: new Map() };
     kr.phase = 'play';
     kr.round.answers.set(k.id, { text: 'Banan', locked: true });
     kr.round.answers.set(x.id, { text: 'Äpple', locked: true });

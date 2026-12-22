@@ -41,58 +41,80 @@
   }
   requestAnimationFrame(tick);
 
-  // Blyertsskiss: ritar stråkarna i ordning. setProgress(0..1) styr hur mycket som syns.
-  function createSketch(container, paths, transform) {
+  // Skissen: ritar strecken i ordning och tonar in färgen mot slutet. setProgress(0..1) styr hur mycket som syns.
+  // paths: SVG-sträng eller [sträng, tjocklek]. fills: [sträng, färg, täckning, fyllregel].
+  function createSketch(container, paths, fills = []) {
     const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 400 300');
-    svg.setAttribute('class', 'sketch');
-    svg.innerHTML = `
-      <defs>
-        <filter id="pencil" x="-5%" y="-5%" width="110%" height="110%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="n"/>
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>
-        </filter>
-      </defs>`;
-    const g = document.createElementNS(NS, 'g');
-    if (transform) g.setAttribute('transform', transform);
-    g.setAttribute('filter', 'url(#pencil)');
-    svg.appendChild(g);
+    const el = (name, attrs) => {
+      const e = document.createElementNS(NS, name);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      return e;
+    };
+    const svg = el('svg', { viewBox: '0 0 400 300', class: 'sketch' });
+    // Färgytorna tonas ut mot kanterna, så att mark och himmel inte slutar tvärt.
+    svg.innerHTML = `<defs>
+      <linearGradient id="skX"><stop offset="0" stop-color="#000"/><stop offset=".12" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+      <linearGradient id="skY" x2="0" y2="1"><stop offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+      <mask id="skMX" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="300"><rect width="400" height="300" fill="url(#skX)"/></mask>
+      <mask id="skMY" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="300"><rect width="400" height="300" fill="url(#skY)"/></mask></defs>`;
+    const fade = el('g', { mask: 'url(#skMX)' });
+    const colour = el('g', { mask: 'url(#skMY)' });
+    fade.appendChild(colour);
+    const glow = el('g', {});
+    const ink = el('g', {});
+    svg.append(fade, glow, ink);
     container.innerHTML = '';
     container.appendChild(svg);
 
-    // Två lager per streck: ett mörkt huvudstreck och ett ljusare, lite förskjutet, som ger blyertskänsla.
-    const strokes = [];
-    paths.forEach((d) => {
-      const ghost = document.createElementNS(NS, 'path');
-      ghost.setAttribute('d', d);
-      ghost.setAttribute('class', 'ghost');
-      ghost.setAttribute('transform', 'translate(0.9 0.7)');
-      const main = document.createElementNS(NS, 'path');
-      main.setAttribute('d', d);
-      main.setAttribute('class', 'main');
-      g.appendChild(ghost);
-      g.appendChild(main);
-      strokes.push({ ghost, main });
-    });
-    const lengths = strokes.map((s) => s.main.getTotalLength() || 1);
-    const total = lengths.reduce((a, b) => a + b, 0);
-    strokes.forEach((s, i) => {
-      for (const el of [s.ghost, s.main]) {
-        el.style.strokeDasharray = `${lengths[i]} ${lengths[i]}`;
-        el.style.strokeDashoffset = lengths[i];
-      }
+    const layers = fills.map(([d, fill, opacity, rule]) => {
+      const e = el('path', { d, fill, 'fill-rule': rule || 'nonzero', class: 'fill' });
+      e.style.opacity = 0;
+      colour.appendChild(e);
+      return { e, opacity };
     });
 
+    // Varje delstreck ritas för sig, ett i taget. Tunna detaljer går fortare än konturerna.
+    const strokes = [];
+    for (const p of paths) {
+      const [d, width] = Array.isArray(p) ? p : [p, 2];
+      for (const sub of d.split(/(?=M)/)) {
+        if (!sub.trim()) continue;
+        const main = el('path', { d: sub, class: width < 1.5 ? 'main fine' : 'main', 'stroke-width': width });
+        ink.appendChild(main);
+        const ghost = width < 1.5 ? null : el('path', { d: sub, class: 'ghost' });
+        if (ghost) glow.appendChild(ghost);
+        const len = main.getTotalLength() || 1;
+        const parts = ghost ? [main, ghost] : [main];
+        for (const e of parts) {
+          e.style.strokeDasharray = `${len} ${len + 8}`;
+          e.style.strokeDashoffset = len;
+          e.style.visibility = 'hidden'; // runda ändar syns annars som prickar innan strecket ritas
+        }
+        strokes.push({ parts, len, fine: width < 1.5, shown: 0 });
+      }
+    }
+    // Detaljerna får alltid ungefär en tredjedel av tiden, hur många de än är.
+    const sum = (fine) => strokes.reduce((a, s) => a + (s.fine === fine ? s.len : 0), 0) || 1;
+    const fineSpeed = Math.min(1, (0.5 * sum(false)) / sum(true));
+    for (const s of strokes) s.cost = s.len * (s.fine ? fineSpeed : 1);
+    const total = strokes.reduce((a, s) => a + s.cost, 0);
+
     function setProgress(p) {
-      let drawn = Math.max(0, Math.min(1, p)) * total;
-      strokes.forEach((s, i) => {
-        const len = lengths[i];
-        const show = Math.max(0, Math.min(len, drawn));
-        drawn -= len;
-        const off = len - show;
-        s.main.style.strokeDashoffset = off;
-        s.ghost.style.strokeDashoffset = off;
+      const t = Math.max(0, Math.min(1, p));
+      let left = t * total;
+      for (const s of strokes) {
+        const shown = Math.max(0, Math.min(1, left / s.cost));
+        left -= s.cost;
+        if (shown === s.shown) continue;
+        s.shown = shown;
+        for (const e of s.parts) {
+          e.style.visibility = shown > 0 ? 'visible' : 'hidden';
+          e.style.strokeDashoffset = s.len * (1 - shown);
+        }
+      }
+      layers.forEach((l, i) => {
+        const from = 0.62 + (0.3 * i) / Math.max(1, layers.length);
+        l.e.style.opacity = l.opacity * Math.max(0, Math.min(1, (t - from) / 0.08));
       });
     }
     setProgress(0);
@@ -159,7 +181,6 @@
 
   const fmt = (n) => Math.round(n).toLocaleString('sv-SE');
   const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n));
-  const mult = (m) => '×' + (Math.round(m * 100) / 100).toLocaleString('sv-SE');
 
-  window.PP = { esc, clock, createSketch, fmt, signed, mult, worldMap, loadWorld };
+  window.PP = { esc, clock, createSketch, fmt, signed, worldMap, loadWorld };
 })();

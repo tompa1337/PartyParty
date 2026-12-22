@@ -8,15 +8,15 @@ Ett partyspel för soffan. TV:n visar spelet, alla spelar med sin egen mobil och
 2. Alla skannar QR-koden med mobilen, skriver sitt namn, väljer en figur (varje figur kan bara väljas av en spelare) och trycker **Jag är redo**.
 3. Spelet startar när alla är redo (minst 2, max 10 spelare).
 
-Alla börjar på 0. I vanliga omgångar får man **placeringspoäng**: sist får 100 och varje plats uppåt ger 100 till. Med 6 spelare blir det 600, 500, 400, 300, 200 och 100. I Ordningen och Höger eller vänster avgör antal rätt alltid före snabbhet; tiden räknas bara mellan dem med lika många rätt. Delad placering delar på poängen. Efter varje omgång visar TV:n en topplista med allas svar och totalpoäng.
+Alla börjar på 0. I vanliga omgångar får man **placeringspoäng**: sist får 100 och varje plats uppåt ger 100 till. Med 6 spelare blir det 600, 500, 400, 300, 200 och 100. Rätt går alltid före snabbt: tiden räknas bara mellan dem som är lika bra. Delad placering delar på poängen. Efter varje omgång visar TV:n en topplista med allas svar och totalpoäng.
 
 I **lagspelen** (Kanotracet, Labyrinten och Bombdesarmeringen) spelar man i lag om två, och de kommer bara med när ni är ett jämnt antal. Lagen lottas om inför varje lagspel. Båda i laget får samma placering och delar på poängen för de platserna. Med fyra spelare får vinnarlaget 350 var och det andra laget 150 var. Lämnar någon mitt i tar lagkamraten över: styr åt alla håll, paddlar på båda sidor eller ser både bomben och manualen.
 
-I **finalen** satsar man före varje fråga, från 0 till allt man har. Alla rankas efter frågan, rätt svar först och sedan efter snabbhet. Etta får satsningen ×2 och sist ×0, med en jämn skala däremellan (med 6 spelare ×2, ×1,6, ×1,2, ×0,8, ×0,4, ×0). Fel svar förlorar alltid hela satsningen. Står man på 0 när det är dags att satsa får man 50 poäng att spela med.
+I **finalen** är det fem snabba frågor. Snabbast rätt svar får 100 × antal spelare, nästa 100 mindre och så vidare. Fel eller inget svar ger 0.
 
 | Del | Omgångar | Vad man gör |
 | --- | --- | --- |
-| Skissen | 3 | En känd plats ritas upp streck för streck. Sätt en nål på världskartan. Poäng efter avstånd och hur tidigt man låste |
+| Skissen | 3 | En känd plats ritas upp streck för streck. Sätt en nål på världskartan. Man börjar på 1000: varje sekund kostar 5 och varje km bort kostar 1, men de första 100 km är gratis. Högst vinner |
 | Ordningen | 3 | Sortera fem uppfinningar från äldst till nyast |
 | Kanotracet | 1 | Lag om två. En paddlar på vänster sida och en på höger genom att trycka i mobilen. Paddlar man i otakt svänger kanoten och kan köra in i strandkanten. Först i mål vinner, annars laget som kommit längst |
 | Zoomen | 3 | Ett djur visas extremt inzoomat och zoomar sakta ut. Skriv vilket djur det är, en gissning. Ändelser, små stavfel och vanliga andra namn (kossa, orangutan) godkänns. Rätt svar vinner, och tidigt rätt slår sent rätt |
@@ -27,7 +27,7 @@ I **finalen** satsar man före varje fråga, från 0 till allt man har. Alla ran
 | Höger eller vänster | 1 | 20 ord på 30 sekunder. Flest rätt vinner. Fel svar skakar och spärrar en sekund |
 | Bombdesarmeringen | 1 | Lag om två. En ser bomben (trådar och serienummer) och klipper, den andra har manualen och säger vilken tråd. Rollerna byts efter varje bomb. Flest desarmerade på 2,5 minut vinner, fel tråd smäller |
 | Kingen | en per spelare | Alla blir kingen en gång. Kingen skriver det hen tror att någon annan skriver: +100 per träff. De som skrev samma får −100, alla andra +100. Svar som inte är exakt samma röstar de andra om: Annat, Samma eller Passar inte. Röstar majoriteten att ett svar inte passar uppmaningen blir det −100 |
-| Finalen | 5 | Jeopardy-stil: se kategorin, satsa, svara snabbt och rätt |
+| Finalen | 5 | Frågor med fyra svar. Svara snabbt och rätt |
 
 På TV:n går man vidare med **Enter**, mellanslag eller knappen Nästa. Annars går spelet vidare när alla tryckt Nästa i mobilen.
 
@@ -85,14 +85,14 @@ TV:n kommer ihåg vad som spelats (i webbläsarens lagring), och nästa parti v�
 
 Allt innehåll ligger i `content/` och är lätt att bygga ut:
 
-- `landmarks.js` och `landmarks-more.js`: skisserna som SVG-streck i en ruta på 400 × 300, i den ordning de ritas
+- `landmarks.js`: fakta om platserna i Skissen, och `landmark-art.js`: bilderna som streck i en ruta på 400 × 300 i den ordning de ritas, plus färgytor som tonas in mot slutet
 - `inventions.js`: uppfinningar med årtal och vad årtalet syftar på
 - `narmast.js`: frågor med svar mellan 0 och 1000
 - `swipe.js`: kategoripar med ord. Orden ska kunna förväxlas, men inget ord får innehålla kategorins namn eller passa på båda sidorna
 - `final.js`: finalfrågor med kategori och fyra alternativ
 - `warmup.js`: uppvärmningsfrågor (används bara om man väljer Uppvärmning på testsidan)
 - `king.js`: uppmaningar till Kingen
-- `zoom.js`: djuren i Zoomen, med `alt` för andra svar som också godkänns
+- `zoom.js`: djuren i Zoomen, med `alt` för andra svar som också godkänns. `img` är bildens namn i `public/animals` och `focus` punkten zoomen startar i
 - `emojigator.js`: emojigåtor med kategori, emojis i ordning från luddigt till solklart
 - `puzzles.js`: bilder till Pusslet, ritade som SVG i en ruta på 300 × 300
 
@@ -118,4 +118,6 @@ test/variation.js  att spelat innehåll inte upprepas
 
 Världskartan ritas från [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, fri att använda) som följer med appen. Den behöver ingen nyckel och inget konto.
 
-Bilderna i Zoomen och Emojigåtan är [Twemoji](https://github.com/jdecked/twemoji) © Twitter, Inc. och andra, licensierade under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). De följer med appen via npm-paketet `@twemoji/svg`.
+Djuren i Zoomen (`public/animals`) bygger på [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) © Microsoft, MIT-licens, omarbetade med päls, fjädrar och fjäll. Licensen ligger i `public/animals/LICENSE.txt`.
+
+Bilderna i Emojigåtan är [Twemoji](https://github.com/jdecked/twemoji) © Twitter, Inc. och andra, licensierade under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). De följer med appen via npm-paketet `@twemoji/svg`.

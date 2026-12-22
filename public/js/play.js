@@ -1,5 +1,5 @@
 (function () {
-  const { esc, clock, fmt, signed, mult } = window.PP;
+  const { esc, clock, fmt, signed } = window.PP;
   const $ = (s) => document.querySelector(s);
   const app = $('#app');
   const meEl = $('#me');
@@ -150,10 +150,8 @@
         if (s.segment.type === 'labyrint' && s.round && s.round.mate) return labyrintIntro(s);
         if ((s.segment.type === 'kanot' || s.segment.type === 'bomb') && s.round && s.round.mate) return teamIntro(s);
         app.innerHTML = `<div class="center"><p class="lead soft">Nästa del</p>${segTitle(s)}
-          <p class="lead">${s.segment.rules.map(esc).join('. ')}.</p><p class="soft">${s.segment.type === 'final' ? 'Snart dags att satsa.' : 'Snart börjar det. Titta på TV:n.'}</p></div>`;
+          <p class="lead">${s.segment.rules.map(esc).join('. ')}.</p><p class="soft">Snart börjar det. Titta på TV:n.</p></div>`;
         return;
-      case 'bet':
-        return buildBet(s);
       case 'round-ready':
         app.innerHTML = `<div class="center"><p class="lead soft">${esc(s.segment.title)}</p><h1 class="title"><span class="mark">Omgång ${s.segment.index} av ${s.segment.count}</span></h1><p class="lead">Titta på TV:n.</p></div>`;
         return;
@@ -246,49 +244,6 @@
     socket.emit('player:next');
     btn.disabled = true;
     btn.textContent = 'Väntar på de andra…';
-  }
-
-  // ---------- satsning ----------
-  function buildBet(s) {
-    const r = s.round || {};
-    const lim = s.betLimits || { min: 0, max: 0 };
-    if (s.myBet != null) return waitingScreen(`Du satsade ${fmt(s.myBet)}`, 'Väntar på att de andra ska satsa.');
-    let amount = Math.round(lim.max * 0.25);
-    const step = lim.max - lim.min > 200 ? 10 : 1;
-    app.innerHTML = `
-      <h1 class="title"><span class="mark">Satsa</span></h1>
-      <p class="lead">Kategori: <b>${esc(r.category)}</b></p>
-      <p class="soft" style="margin:0">Snabbast rätt svar får ×2 och sist ×0. Fel svar förlorar satsningen.</p>
-      ${s.rescued ? `<p class="lead"><span class="mark">Du stod på noll och fick ${fmt(s.me.points)} poäng att spela med.</span></p>` : ''}
-      <div class="bet-amount pts" id="amt">${fmt(amount)}</div>
-      <input type="range" id="rng" min="${lim.min}" max="${lim.max}" step="${step}" value="${amount}" aria-label="Satsning">
-      <div class="quick">
-        <button data-q="min">Inget</button>
-        <button data-q="0.25">25 %</button>
-        <button data-q="0.5">Hälften</button>
-        <button data-q="max">Allt</button>
-      </div>
-      <p class="soft">Du kan satsa ${fmt(lim.min)}–${fmt(lim.max)} poäng.</p>
-      <button class="full" id="bet" style="margin-top:auto">Satsa ${fmt(amount)}</button>`;
-    const setAmt = (v) => {
-      amount = Math.max(lim.min, Math.min(lim.max, Math.round(v)));
-      $('#amt').textContent = fmt(amount);
-      $('#rng').value = amount;
-      $('#bet').textContent = `Satsa ${fmt(amount)}`;
-    };
-    $('#rng').addEventListener('input', (e) => setAmt(Number(e.target.value)));
-    app.querySelectorAll('.quick button').forEach((b) =>
-      b.addEventListener('click', () => {
-        const q = b.dataset.q;
-        if (q === 'min') setAmt(lim.min);
-        else if (q === 'max') setAmt(lim.max);
-        else setAmt(Math.max(lim.min, (s.me.points * Number(q))));
-      })
-    );
-    $('#bet').addEventListener('click', () => {
-      socket.emit('player:bet', { amount });
-      waitingScreen(`Du satsade ${fmt(amount)}`, 'Väntar på att de andra ska satsa.');
-    });
   }
 
   // ---------- spel ----------
@@ -882,7 +837,7 @@
   function playFinal(s) {
     const r = s.round;
     app.innerHTML = `
-      <p class="soft" style="margin:0">${esc(r.category)} · du satsade ${fmt(s.myBet || 0)}</p>
+      <p class="soft" style="margin:0">${esc(r.category)}</p>
       <p class="lead"><b>${esc(r.q)}</b></p>
       <div class="opts-phone">${r.options.map((o, i) => `<button data-i="${i}">${'ABCD'[i]}. ${esc(o)}</button>`).join('')}</div>
       <p class="count"><span data-seconds></span> s</p>`;
@@ -997,7 +952,7 @@
     let what = '';
     if (res && res.detail) {
       const d = res.detail;
-      if (r.type === 'skiss') what = `${esc(r.name)}. Du var ${fmt(d.km)} km bort.`;
+      if (r.type === 'skiss') what = `${esc(r.name)}. Du var ${fmt(d.km)} km bort efter ${d.seconds} s. Det ger ${fmt(d.score)} av 1 000.`;
       if (r.type === 'ordning') what = `${d.exact} av 5 på rätt plats.`;
       if (r.type === 'narmast') what = `Rätt svar: ${r.answer}. Du svarade ${d.value}.`;
       if (r.type === 'swipe') what = `${d.correct} rätt och ${d.wrong} fel.`;
@@ -1030,7 +985,7 @@
         else if (d.verdict === 'none') what = 'Inget svar den här gången.';
         else what = `Du skrev <b>${esc(d.text)}</b>, inte samma som kingens <b>${esc(r.kingText || '–')}</b>.`;
       }
-      if (r.type === 'final') what = d.right ? `Rätt svar! Satsningen ×${String(Math.round(res.multiplier * 100) / 100).replace('.', ',')}.` : `Fel. Rätt svar var ${'ABCD'[r.correct]}. ${esc(r.options[r.correct])}.`;
+      if (r.type === 'final') what = d.right ? `Rätt svar! Du svarade efter ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s.` : `Fel. Rätt svar var ${'ABCD'[r.correct]}. ${esc(r.options[r.correct])}.`;
     } else {
       what = r.type === 'final' ? `Inget svar. Rätt svar var ${esc(r.options[r.correct])}.` : 'Inget svar den här gången.';
     }
@@ -1042,11 +997,7 @@
         <p class="lead">${what}</p>
       </div>
       <div class="facts">
-        ${
-          isFinal
-            ? `<div class="fact-box sheet"><b>${res ? fmt(res.bet) : 0}</b><span>satsat · ${res ? mult(res.multiplier) : '×0'}</span></div>`
-            : `<div class="fact-box sheet"><b>${fmt(s.me.points)}</b><span>poäng totalt</span></div>`
-        }
+        <div class="fact-box sheet"><b>${fmt(s.me.points)}</b><span>poäng totalt</span></div>
         <div class="fact-box sheet"><b>${s.myPlace || '–'}</b><span>plats totalt</span></div>
       </div>
       <button class="full" id="next" style="margin-top:auto">Nästa</button>`;

@@ -69,8 +69,6 @@ function act(room, p, key) {
     case 'warmup-reveal':
     case 'reveal':
       return later(room, p, key, rand(2500, 5000), () => room.pressNext(p.id));
-    case 'bet':
-      return later(room, p, key, rand(1500, 4000), () => room.placeBet(p.id, Math.round(p.points * rand(0.1, 0.5))));
     case 'vote':
       return later(room, p, key, rand(2000, 5000), () =>
         room.vote(p.id, { yes: (r.candidates || []).filter(() => chance(0.4)).map((c) => c.id) })

@@ -76,7 +76,6 @@ function hello(cookie, test) {
       if (st.warmup) types.add('warmup');
       if (st.phase === 'warmup') s.emit('player:answer', { choice: 1 });
       if (st.phase === 'reveal' || st.phase === 'warmup-reveal') s.emit('player:next');
-      if (st.phase === 'bet' && st.betLimits) s.emit('player:bet', { amount: st.betLimits.max });
       if (st.phase === 'vote') s.emit('player:vote', { yes: [] });
       if (st.phase === 'play' && st.round) {
         const t = st.round.type;

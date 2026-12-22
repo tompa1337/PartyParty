@@ -195,7 +195,6 @@ io.on('connection', (socket) => {
   };
 
   socket.on('player:ready', forPlayer((d) => room.setReady(playerId, d.ready !== false)));
-  socket.on('player:bet', forPlayer((d) => room.placeBet(playerId, d.amount)));
   socket.on('player:answer', forPlayer((d) => room.answer(playerId, d)));
   socket.on('player:swipe', forPlayer((d) => room.swipe(playerId, d)));
   socket.on('player:next', forPlayer(() => room.pressNext(playerId)));

@@ -13,22 +13,15 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// Skissen: 100 poäng inom 25 km, sjunker linjärt till 0 vid 2 000 km.
-function skissDistanceFactor(km) {
-  if (km <= 25) return 1;
-  if (km >= 2000) return 0;
-  return 1 - (km - 25) / 1975;
-}
-
-// Låser man när högst 10 % av teckningen syns får man full faktor, sedan ner till 0,4 när den är klar.
-function skissTimeFactor(progress) {
-  const p = clamp(progress, 0, 1);
-  if (p <= 0.1) return 1;
-  return 1 - ((p - 0.1) / 0.9) * 0.6;
-}
-
-function skissScore(km, progress) {
-  return Math.round(100 * skissDistanceFactor(km) * skissTimeFactor(progress));
+// Skissen: 1000 minus 1 per km utanför de första 100 km och minus 5 per sekund medan bilden ritas.
+// En sekund är alltså värd 5 km. Tiden kan kosta högst 225, så rätt plats sent slår alltid fel stad tidigt,
+// men bland dem som hittat rätt vinner den snabbaste. Kan bli negativt, då avgör avståndet i praktiken.
+const SKISS_FREE_KM = 100;
+const SKISS_PER_SECOND = 5;
+const SKISS_MAX_SECONDS = 45;
+function skissScore(km, seconds) {
+  const late = clamp(seconds, 0, SKISS_MAX_SECONDS);
+  return Math.round(1000 - Math.max(0, km - SKISS_FREE_KM) - SKISS_PER_SECOND * late);
 }
 
 // Ordningen: 30 poäng för exakt rätt plats, 15 för en plats fel.
@@ -79,8 +72,7 @@ function rankGroups(entries) {
 // Vanliga omgångar: sist får 100, varje plats uppåt ger 100 till.
 // Med 6 spelare blir det 600, 500, 400, 300, 200, 100. Delad placering delar på poängen.
 const PLACE_STEP = 100;
-function placementPoints(entries) {
-  const n = entries.length;
+function placementPoints(entries, n = entries.length) {
   const pointsFor = (i) => (n - i) * PLACE_STEP;
   const out = [];
   for (const g of rankGroups(entries)) {
@@ -92,30 +84,12 @@ function placementPoints(entries) {
   return out;
 }
 
-// Finalen: multiplikatorer från 2 (först) ner till 0 (sist), jämnt fördelade.
-function multipliers(n, top = 2, bottom = 0) {
-  if (n <= 1) return [top];
-  return Array.from({ length: n }, (_, i) => bottom + ((top - bottom) * (n - 1 - i)) / (n - 1));
-}
-
-// entries: [{ id, perf, tiebreak, bet, right }]. Fel svar ger alltid ×0.
-function finalPayout(entries) {
-  const mults = multipliers(entries.length);
-  const out = [];
-  for (const g of rankGroups(entries)) {
-    const share = mults.slice(g.from, g.to + 1).reduce((s, m) => s + m, 0) / g.items.length;
-    for (const e of g.items) {
-      const m = e.right ? share : 0;
-      const payout = Math.round(e.bet * m);
-      out.push({ ...e, place: g.from + 1, multiplier: m, payout, delta: payout - e.bet });
-    }
-  }
-  return out;
-}
-
-// I finalen satsar man 0 till allt man har.
-function betLimits(points) {
-  return { min: 0, max: Math.max(0, points) };
+// Finalen: snabbast rätt svar får 100 × antal spelare, sedan 100 mindre för varje plats.
+// Fel eller inget svar ger 0. entries: [{ id, right, perf, tiebreak }].
+function finalPoints(entries) {
+  const right = entries.filter((e) => e.right);
+  const wrong = entries.filter((e) => !e.right);
+  return [...placementPoints(right, entries.length), ...wrong.map((e) => ({ ...e, place: right.length + 1, delta: 0 }))];
 }
 
 // Kingen: två svar räknas som samma automatiskt bara om de är lika efter att stora/små
@@ -176,17 +150,15 @@ function guessMatches(guess, names) {
 module.exports = {
   guessMatches,
   haversineKm,
-  skissDistanceFactor,
-  skissTimeFactor,
+  SKISS_FREE_KM,
+  SKISS_PER_SECOND,
   skissScore,
   ordningScore,
   narmastPoints,
   swipeScore,
-  multipliers,
   rankGroups,
   placementPoints,
-  finalPayout,
-  betLimits,
+  finalPoints,
   normAnswer,
   stemAnswer,
   answersMatch,
