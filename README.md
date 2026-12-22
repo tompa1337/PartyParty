@@ -31,6 +31,10 @@ I **finalen** satsar man före varje fråga, från 0 till allt man har. Alla ran
 
 På TV:n går man vidare med **Enter**, mellanslag eller knappen Nästa. Annars går spelet vidare när alla tryckt Nästa i mobilen.
 
+### Utan TV
+
+Öppna `/mobil` i mobilen, så visas TV:n överst och handkontrollen under på samma skärm. `/mobil?rum=ABCD` går in i ett rum som redan finns. Knappen mellan dem döljer TV:n när man vill ha mer plats.
+
 ### Helskärm
 
 - Tryck på **Helskärm** uppe till höger, tryck **F** eller dubbelklicka var som helst på TV-sidan. **Esc** går ur helskärm.

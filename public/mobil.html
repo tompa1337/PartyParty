@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15122e">
+  <title>PartyParty – allt i mobilen</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/base.css">
+  <style>
+    /* TV:n och handkontrollen på samma skärm, för den som spelar utan TV. */
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { display: flex; flex-direction: column; height: 100dvh; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
+    iframe { border: 0; display: block; width: 100%; background: #15122e; }
+    #tv { flex: none; height: min(60vw, 40dvh); }
+    #spela { flex: 1; min-height: 0; }
+    #toggle { flex: none; width: 100%; padding: 7px; border-radius: 0; font-size: 14px; font-weight: 600; color: var(--soft); background: var(--panel); box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
+    body.utan-tv #tv { height: 0; }
+    @media (orientation: landscape) {
+      body { flex-direction: row; }
+      #tv { width: 55%; height: 100%; }
+      #toggle { display: none; }
+      body.utan-tv #tv { height: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <iframe id="tv" title="TV-bilden"></iframe>
+  <button id="toggle" type="button">Dölj TV:n ▲</button>
+  <iframe id="spela" title="Din handkontroll"></iframe>
+  <script>
+    const tv = document.getElementById('tv');
+    const spela = document.getElementById('spela');
+    const toggle = document.getElementById('toggle');
+
+    // /mobil?rum=ABCD visar ett rum som redan finns. Utan kod skapas ett nytt.
+    const rum = (new URLSearchParams(location.search).get('rum') || '').toUpperCase();
+    try { if (/^[A-Z]{4}$/.test(rum)) sessionStorage.setItem('pp-tv-room', rum); } catch {}
+
+    // På en liten ruta behövs större text. Ställningen får inte plats, den syns i resultatet efter varje omgång.
+    const CSS = `
+      html { font-size: min(2.2vw, 3.7vh); }
+      body.tv { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'top' 'timer' 'stage'; }
+      #top #fs { display: none; }
+      #rail-wrap { display: none; }
+      #top { padding: .7rem 1.4rem .4rem; }
+      #timer { margin: 0 1.4rem; }
+      #stage-wrap { margin: .8rem 1.4rem; }`;
+    tv.addEventListener('load', () => {
+      const d = tv.contentDocument;
+      const st = d.createElement('style');
+      st.textContent = CSS;
+      d.head.append(st);
+      tv.contentWindow.dispatchEvent(new Event('resize'));
+      // Rummets riktiga kod står på TV:n när den har anslutit. Då kan handkontrollen gå med.
+      const t = setInterval(() => {
+        const b = d.querySelector('#top .code b');
+        if (!b || !b.textContent) return;
+        clearInterval(t);
+        spela.src = '/spela?rum=' + encodeURIComponent(b.textContent);
+      }, 150);
+    });
+    // Handkontrollen har bara halva skärmen, så den görs tätare för att knapparna ska synas utan att skrolla.
+    const TAT = `
+      #me { padding: 4px 14px; min-height: 38px; }
+      #app { gap: 7px; padding: 8px 14px; }
+      .full { padding: 11px; }
+      .center .lead, .center .soft { margin: 6px 0; }
+      .mapwrap { min-height: 180px; }
+      .sortlist { gap: 5px; }
+      .sortlist li { padding: 5px 12px; font-size: 16px; }
+      .sortlist li .num { width: 26px; height: 26px; font-size: 17px; }
+      .bet-amount { font-size: 44px; }
+      .value { font-size: 56px; }
+      .quick button { padding: 9px 0; }
+      .nudge button { padding: 10px 0; }
+      .result-big { font-size: 54px; }
+      .fact-box { padding: 7px; }
+      .pad { min-height: 150px; }`;
+    spela.addEventListener('load', () => {
+      const d = spela.contentDocument;
+      if (!d || !d.head || !spela.src) return;
+      const st = d.createElement('style');
+      st.textContent = `@media (orientation: portrait), (max-height: 520px) { ${TAT} }`;
+      d.head.append(st);
+    });
+    tv.src = '/';
+
+    toggle.addEventListener('click', () => {
+      const off = document.body.classList.toggle('utan-tv');
+      toggle.textContent = off ? 'Visa TV:n ▼' : 'Dölj TV:n ▲';
+      setTimeout(() => tv.contentWindow.dispatchEvent(new Event('resize')), 50);
+    });
+  </script>
+</body>
+</html>
