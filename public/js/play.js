@@ -121,6 +121,13 @@
     }
   }
 
+  // Långa namn i ett enda ord (Bombdesarmeringen) kan inte radbrytas och får mindre text så att de ryms på mobilen.
+  function segTitle(s) {
+    const t = s.segment.title;
+    const long = t.split(/\s+/).some((w) => w.length > 13);
+    return `<h1 class="title${long ? ' title-long' : ''}"><span class="mark">${esc(t)}</span></h1>`;
+  }
+
   function teardown() {
     if (ui.map) ui.map.remove();
     if (ui.sortable) ui.sortable.destroy();
@@ -142,7 +149,7 @@
       case 'segment-intro':
         if (s.segment.type === 'labyrint' && s.round && s.round.mate) return labyrintIntro(s);
         if ((s.segment.type === 'kanot' || s.segment.type === 'bomb') && s.round && s.round.mate) return teamIntro(s);
-        app.innerHTML = `<div class="center"><p class="lead soft">Nästa del</p><h1 class="title"><span class="mark">${esc(s.segment.title)}</span></h1>
+        app.innerHTML = `<div class="center"><p class="lead soft">Nästa del</p>${segTitle(s)}
           <p class="lead">${s.segment.rules.map(esc).join('. ')}.</p><p class="soft">${s.segment.type === 'final' ? 'Snart dags att satsa.' : 'Snart börjar det. Titta på TV:n.'}</p></div>`;
         return;
       case 'bet':
@@ -371,7 +378,7 @@
         : `Den ena ser bomben och klipper, den andra läser manualen och säger vilken tråd. Ni byter efter varje bomb.`;
     app.innerHTML = `<div class="center">
       <p class="lead soft">Nästa del</p>
-      <h1 class="title"><span class="mark">${esc(s.segment.title)}</span></h1>
+      ${segTitle(s)}
       ${teamHead(r)}
       <p class="lead">${text}</p>
       <p class="soft">Snart börjar det. Titta på TV:n.</p></div>`;
@@ -543,7 +550,7 @@
     const r = s.round;
     app.innerHTML = `<div class="center">
       <p class="lead soft">Nästa del</p>
-      <h1 class="title"><span class="mark">${esc(s.segment.title)}</span></h1>
+      ${segTitle(s)}
       ${teamHead(r)}
       <p class="lead">${AXIS_TEXT[r.myAxis]} ${esc(r.mate.name)} styr ${r.myAxis === 'x' ? 'upp och ner' : 'vänster och höger'}.</p>
       <p class="lead">Lotsa er boll genom labyrinten på TV:n till 🏁. Prata med varandra!</p>

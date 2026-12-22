@@ -31,6 +31,7 @@ body.phone {
 .center { margin: auto 0; text-align: center; }
 .title { font-size: 48px; letter-spacing: -0.04em; }
 .title-sm { font-size: 34px; }
+.title.title-long { font-size: min(48px, 8.9vw); }
 .lead { font-size: 20px; line-height: 1.4; }
 .full { width: 100%; font-size: 20px; padding: 18px; }
 .row { display: flex; gap: 10px; }
