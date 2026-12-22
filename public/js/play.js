@@ -28,6 +28,7 @@
   });
   socket.on('state', (s) => {
     state = s;
+    window.PP.keepAwake();
     render();
   });
 

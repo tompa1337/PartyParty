@@ -31,6 +31,10 @@ I **finalen** är det fem snabba frågor. Snabbast rätt svar får 100 × antal 
 
 På TV:n går man vidare med **Enter**, mellanslag eller knappen Nästa. Annars går spelet vidare när alla tryckt Nästa i mobilen.
 
+### Skärmen hålls tänd
+
+Mobilen och TV:n går inte ner i skärmsläckare medan spelet är i gång (webbläsarens Wake Lock, kräver iOS 16.4 eller en aktuell Chrome). Händer inget på en halvtimme får skärmen slockna igen. I strömsparläge kan mobilen neka.
+
 ### Utan TV
 
 Öppna `/mobil` i mobilen, så visas TV:n överst och handkontrollen under på samma skärm. `/mobil?rum=ABCD` går in i ett rum som redan finns. Knappen mellan dem döljer TV:n när man vill ha mer plats.

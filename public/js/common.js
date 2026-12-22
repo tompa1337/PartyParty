@@ -182,5 +182,33 @@
   const fmt = (n) => Math.round(n).toLocaleString('sv-SE');
   const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n));
 
-  window.PP = { esc, clock, createSketch, fmt, signed, worldMap, loadWorld };
+  // Håller skärmen tänd medan spelet är i gång. Anropas vid varje uppdatering från servern.
+  // Händer inget på en halvtimme släpps låset, så att en glömd mobil inte laddar ur.
+  // Webbläsaren släpper låset själv när sidan göms, så det tas om när man kommer tillbaka.
+  const awake = { until: 0, lock: null, asking: false };
+  async function holdScreen() {
+    if (!navigator.wakeLock || awake.lock || awake.asking || document.hidden || Date.now() > awake.until) return;
+    awake.asking = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      awake.lock = lock;
+      lock.addEventListener('release', () => {
+        if (awake.lock === lock) awake.lock = null;
+      });
+    } catch {
+      // Nekas till exempel i strömsparläge. Nytt försök görs vid nästa tryck eller uppdatering.
+    }
+    awake.asking = false;
+  }
+  function keepAwake() {
+    awake.until = Date.now() + 30 * 60 * 1000;
+    holdScreen();
+  }
+  document.addEventListener('visibilitychange', holdScreen);
+  document.addEventListener('pointerup', holdScreen);
+  setInterval(() => {
+    if (awake.lock && Date.now() > awake.until) awake.lock.release();
+  }, 60 * 1000);
+
+  window.PP = { esc, clock, createSketch, fmt, signed, worldMap, loadWorld, keepAwake };
 })();
