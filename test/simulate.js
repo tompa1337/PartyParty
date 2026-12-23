@@ -15,6 +15,8 @@ let puzzleSolvedRows = 0;
 const kingRounds = new Set();
 let sawVote = false;
 const ordningRounds = new Set();
+const introRounds = new Set();
+const introPresses = new Map();
 
 function bot(name, code, behaviour, emoji) {
   return new Promise((resolve, reject) => {
@@ -40,7 +42,15 @@ function bot(name, code, behaviour, emoji) {
         if (st.phase === 'play' && st.round && st.round.type === 'swipe') swipeStep(s, st, behaviour);
         return;
       }
-      if (st.phase === 'warmup' && st.warmup) {
+      if (st.phase === 'segment-intro') {
+        done.add(key);
+        introRounds.add(st.roundIndex);
+        // Alla läser olika fort. Delen får inte börja förrän den sista har tryckt Redo.
+        setTimeout(() => {
+          introPresses.set(st.roundIndex, (introPresses.get(st.roundIndex) || 0) + 1);
+          s.emit('player:ready', { ready: true });
+        }, Math.random() * 60);
+      } else if (st.phase === 'warmup' && st.warmup) {
         done.add(key);
         s.emit('player:answer', { choice: 0 });
       } else if (st.phase === 'warmup-reveal' || st.phase === 'reveal') {
@@ -68,6 +78,16 @@ function bot(name, code, behaviour, emoji) {
         if (t === 'final') s.emit('player:answer', { choice: Math.floor(Math.random() * 4) });
         if (t === 'emoji') s.emit('player:answer', { choice: Math.floor(Math.random() * 4) });
         if (t === 'zoom') s.emit('player:guess', { text: ['Hund', 'Katt', 'Giraff'][Math.floor(Math.random() * 3)] });
+        assert(!introRounds.has(st.roundIndex) || introPresses.get(st.roundIndex) === N, 'delen började innan alla var redo');
+        if (t === 'snurr') {
+          const { rot } = st.round.mine;
+          (async () => {
+            for (const i of st.round.tiles) {
+              if (behaviour === 'sleepy' && Math.random() < 0.3) continue;
+              for (let k = rot[i]; k % 4; k++) await new Promise((res) => s.emit('player:spin', { i }, res));
+            }
+          })();
+        }
         if (t === 'pussel') {
           const board = st.round.mine.board;
           const path = behaviour === 'sleepy' ? randomMoves(board, 6) : solvePuzzle(board);
@@ -156,7 +176,7 @@ function swipeStep(s, st, behaviour) {
 
   assert.strictEqual(final.standings.length, N);
   assert(!seenPhases.has('warmup'), 'vanliga partier ska inte ha uppvärmningsfrågan');
-  for (const t of ['skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'emoji', 'swipe', 'king', 'final']) assert(seenTypes.has(t), `segment ${t} spelades inte`);
+  for (const t of ['skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final']) assert(seenTypes.has(t), `segment ${t} spelades inte`);
   for (const ph of ['countdown', 'segment-intro', 'round-ready', 'play', 'reveal', 'podium']) {
     assert(seenPhases.has(ph), `fas ${ph} saknas`);
   }

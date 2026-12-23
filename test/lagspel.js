@@ -43,20 +43,70 @@ assert.strictEqual(B.solution({ wires: ['gul', 'röd', 'gul', 'blå'], lastDigit
 
 // 3. Kanoten: i takt går den rakt, bara på ena sidan svänger den.
 {
+  const straight = { bends: [[0, 0], [K.LENGTH, 0]], rocks: [] };
   const b = K.newBoat();
   for (let t = 0; t < 4000; t += 50) {
     if (t % 600 === 0) K.stroke(b, 'L');
     if (t % 600 === 300) K.stroke(b, 'R');
-    K.step(b, 50);
+    K.step(straight, b, 50);
   }
   assert(b.x > 4 && Math.abs(b.y) < 1, 'paddlar man i takt ska kanoten gå framåt och nästan rakt');
   const c = K.newBoat();
   for (let t = 0; t < 4000; t += 50) {
     if (t % 300 === 0) K.stroke(c, 'L');
-    K.step(c, 50);
+    K.step(straight, c, 50);
   }
   assert(c.y > 1, 'bara vänster ska svänga kanoten åt höger');
   assert(c.x < b.x, 'och den ska komma kortare');
+  // En sten rakt fram: kanoten sitter fast en stund, men kommer förbi.
+  const stone = { bends: straight.bends, rocks: [{ x: 6, y: 0.2 }] };
+  const d = K.newBoat();
+  let wasStuck = false;
+  for (let t = 0; t < 12000; t += 50) {
+    if (t % 600 === 0) K.stroke(d, 'L');
+    if (t % 600 === 300) K.stroke(d, 'R');
+    K.step(stone, d, 50);
+    if (d.stuck > 0) wasStuck = true;
+  }
+  assert(wasStuck && d.x > 8, 'kanoten ska krocka med stenen och sedan komma förbi');
+}
+
+// 3b. Banan: svänger åt båda hållen, stenarna går att komma förbi, och den som styr slår den som bara hamrar.
+{
+  const race = (course, rate, gain) => {
+    const boat = K.newBoat();
+    const next = { L: 0.3, R: 0.4 };
+    let t = 0;
+    for (; t < 200 && boat.x < K.LENGTH; t += 0.05) {
+      const e = K.steerError(course, boat);
+      for (const side of ['L', 'R']) {
+        if (t < next[side]) continue;
+        K.stroke(boat, side);
+        next[side] = t + 1 / (rate * Math.max(0.25, Math.min(1.5, 1 + gain * (side === 'R' ? e : -e))));
+      }
+      K.step(course, boat, 50);
+      assert(Math.abs(boat.y - K.centre(course, boat.x)) <= K.HALF + 0.01, 'kanoten ska hålla sig i fåran');
+    }
+    return t;
+  };
+  let steer = 0;
+  let hammer = 0;
+  for (let i = 0; i < 100; i++) {
+    const c = K.makeCourse();
+    const ys = c.bends.map((x) => x[1]);
+    assert(Math.max(...ys) > 1.5 && Math.min(...ys) < -1.5, 'banan ska svänga åt båda hållen');
+    assert(c.rocks.length >= 2);
+    for (const k of c.rocks) {
+      const off = Math.abs(k.y - K.centre(c, k.x));
+      assert(K.HALF + off - K.ROCK_R > 1.5, 'det ska finnas en väg förbi stenen');
+    }
+    const a = race(c, 3, 1.6);
+    const b = race(c, 3, 0);
+    assert(a < 100, `ett vanligt lag ska hinna i mål (${a.toFixed(0)} s)`);
+    steer += a;
+    hammer += b;
+  }
+  assert(steer < hammer * 0.85, 'den som styr ska vara klart snabbare än den som bara paddlar på');
 }
 
 function teamRoom(type) {
@@ -83,8 +133,8 @@ function teamRoom(type) {
   for (let k = 0; k < 4000 && !r.boats[0].finishedAt; k++) {
     now += 50;
     if (k % 4 === 0) {
-      const th = r.boats[0].th;
-      const who = th > 0.05 ? t0.y : th < -0.05 ? t0.x : k % 8 === 0 ? t0.x : t0.y;
+      const e = K.steerError(r.spec.course, r.boats[0]);
+      const who = e > 0.05 ? t0.y : e < -0.05 ? t0.x : k % 8 === 0 ? t0.x : t0.y;
       r.lastStroke.clear();
       room.paddle(who, {});
     }

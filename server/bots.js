@@ -2,6 +2,7 @@
 // med lite slump och fördröjning, så att man kan prova spelet ensam.
 
 const M = require('./maze');
+const K = require('./kanot');
 const B = require('./bomb');
 
 const NAMES = ['Robot Rut', 'Bot Bengt', 'Kalkyl-Kim', 'Chip Charlie', 'Data Doris'];
@@ -64,6 +65,8 @@ function act(room, p, key) {
     case 'lobby':
       p.ready = true;
       return;
+    case 'segment-intro':
+      return later(room, p, key, rand(800, 2500), () => room.setReady(p.id, true));
     case 'warmup':
       return later(room, p, key, rand(1500, 4000), () => room.answer(p.id, { choice: chance(0.8) ? r.q.correct : Math.floor(Math.random() * 4) }));
     case 'warmup-reveal':
@@ -118,6 +121,18 @@ function play(room, p, key, r) {
       };
       return later(room, p, key, rand(1000, 3000), step);
     }
+    case 'snurr': {
+      // Botar vrider en slumpad bricka i taget och är mänskligt långsamma.
+      const step = () => {
+        if (`${room.phase}:${room.roundIndex}` !== key) return;
+        const st = r.spins && r.spins.get(p.id);
+        if (!st || st.solvedAt) return;
+        const left = spec.picture.tiles.filter((i) => st.rot[i] !== 0);
+        room.spinTile(p.id, { i: chance(0.1) ? pickOne(spec.picture.tiles) : left[0] });
+        setTimeout(step, rand(700, 1900));
+      };
+      return later(room, p, key, rand(1000, 3000), step);
+    }
     case 'swipe': {
       const start = Math.max(0, (r.swipeStart || Date.now()) - Date.now());
       const next = () => {
@@ -153,20 +168,19 @@ function play(room, p, key, r) {
       return later(room, p, key, rand(600, 1500), steerLoop);
     }
     case 'kanot': {
-      // Botar paddlar i ojämn takt och väntar en stund om deras tag skulle svänga kanoten för mycket.
-      const strokeLoop = () => {
+      // Botar siktar en bit fram i fåran och paddlar tätare på den sida som vrider kanoten dit.
+      const strokeLoop = (side) => () => {
         if (`${room.phase}:${room.roundIndex}` !== key || !r.boats) return;
         const t = room.teamOf(p.id);
         if (!t) return;
         const boat = r.boats[t.id];
         if (boat.finishedAt) return;
-        for (const side of room.sidesFor(p.id)) {
-          const bad = side === 'L' ? boat.th > 0.12 || (boat.y > 1.5 && boat.th >= 0) : boat.th < -0.12 || (boat.y < -1.5 && boat.th <= 0);
-          if (!bad || chance(0.1)) room.paddle(p.id, { side });
-        }
-        setTimeout(strokeLoop, rand(300, 520));
+        if (room.sidesFor(p.id).includes(side)) room.paddle(p.id, { side });
+        const err = K.steerError(spec.course, boat) + rand(-0.12, 0.12);
+        const need = side === 'R' ? err : -err;
+        setTimeout(strokeLoop(side), rand(300, 460) / Math.max(0.3, Math.min(1.5, 1 + 1.6 * need)));
       };
-      return later(room, p, key, rand(300, 900), strokeLoop);
+      return later(room, p, key, rand(300, 900), () => ['L', 'R'].forEach((side) => strokeLoop(side)()));
     }
     case 'bomb': {
       // Bara lag med två botar spelar själva. Med en människa i laget gör människan allt.

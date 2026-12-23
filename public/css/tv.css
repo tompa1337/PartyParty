@@ -192,7 +192,7 @@ body.tv.wide #rail-wrap { display: none; }
 /* Pusslet */
 .pz-stage { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 2.4rem; align-items: center; flex: 1; min-height: 0; }
 .pz-big { aspect-ratio: 1; padding: .8rem; max-height: 68vh; }
-.pz-big svg { display: block; width: 100%; height: 100%; border-radius: 12px; }
+.pz-big svg, .pz-big img { display: block; width: 100%; height: 100%; border-radius: 12px; }
 .pz-stage .bars { margin-top: 1.6rem; }
 .bar .fill.done { background: linear-gradient(90deg, #2fbf8f, var(--good)); }
 
@@ -259,3 +259,16 @@ body.tv.wide #rail-wrap { display: none; }
 .emo-row img.on { opacity: 1; transform: none; }
 .emo-row.small { min-height: 0; gap: .6rem; }
 .emo-row.small img { width: 3.6rem; height: 3.6rem; }
+
+/* Ny del: vilka som är redo, och vägen tillbaka för den som tappat spelet */
+.intro-foot { display: flex; align-items: center; gap: 2rem; margin-top: 2.4rem; }
+.intro-foot p { margin: 0; }
+.ready-count, .intro-foot button { white-space: nowrap; }
+.ready-count { font-family: var(--display); font-weight: 800; font-size: 2.6rem; letter-spacing: -0.02em; }
+.ready-count b { color: var(--good); }
+.intro-foot .soft { font-size: 1.3rem; }
+.intro-foot .again { margin-left: auto; display: flex; align-items: center; gap: 1.2rem; max-width: 30rem; }
+.intro-foot .again p { font-size: 1.15rem; line-height: 1.35; text-align: right; }
+.intro-foot .again .qr { flex: none; width: 8.4rem; height: 8.4rem; padding: .5rem; background: #f7f3ff; border-radius: 14px; }
+.intro-foot .again .qr img { width: 100%; height: 100%; display: block; }
+.pl .st.soon { color: var(--soft); font-size: 1rem; }

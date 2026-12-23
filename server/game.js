@@ -15,6 +15,8 @@ const K = require('./kanot');
 const B = require('./bomb');
 const TW = require('./twemoji');
 const zoomAnimals = require('../content/zoom');
+const knownAnimals = require('../content/djurlista');
+const spinPictures = require('../content/snurr');
 const emojiRiddles = require('../content/emojigator');
 
 const SCALE = Number(process.env.TIME_SCALE || 1);
@@ -23,7 +25,7 @@ const T = (ms) => Math.round(ms * SCALE);
 const DUR = {
   countdown: 3000,
   roundReady: 3500,
-  segmentIntro: 9000,
+  forceStart: 30000, // efter så här lång väntan på Redo får de som är redo starta ändå
   skissDraw: 45000,
   skissGrace: 10000,
   ordning: 45000,
@@ -33,8 +35,9 @@ const DUR = {
   finalQuestion: 12000,
   kingWrite: 45000,
   pussel: 120000,
+  snurr: 90000,
   labyrint: 90000,
-  kanot: 80000,
+  kanot: 100000,
   zoom: 22000,
   zoomGrace: 3000,
   emojiStep: 3500,
@@ -89,6 +92,14 @@ const SEGMENTS = {
       'Snabbast löst vinner. Hinner ingen, vinner den med flest brickor på rätt plats',
     ],
   },
+  snurr: {
+    title: 'Snurrpusslet',
+    rules: [
+      'Pusslet en gång till, men nu ligger alla sexton brickor på rätt plats. De är bara snurrade åt fel håll',
+      'Tryck på en bricka så vrids den ett kvarts varv',
+      'Snabbast löst vinner. Hinner ingen, vinner den med flest brickor rätt vända',
+    ],
+  },
   labyrint: {
     title: 'Labyrinten',
     rules: [
@@ -110,7 +121,8 @@ const SEGMENTS = {
     rules: [
       'Ni spelar i lag om två, lagen lottas',
       'En paddlar på vänster sida och en på höger. Tryck i mobilen för varje paddeltag',
-      'Paddlar ni i otakt svänger kanoten. Först i mål vinner',
+      'Fåran slingrar sig och det ligger stenar i vägen. Mer paddling på höger sida svänger åt vänster, och tvärtom',
+      'Kör ni in i kanten eller en sten sitter kanoten fast en stund. Först i mål vinner',
     ],
   },
   bomb: {
@@ -231,8 +243,14 @@ function scramble() {
   return [7, 6, 5, 4, 3, 2, 1, 0, BLANK]; // reserv om slumpen aldrig gav en bra blandning
 }
 
+// Snurrpusslet: 4 × 4 brickor som ligger rätt men är vridna 0–3 kvarts varv. Bara brickorna i picture.tiles
+// räknas och går att vrida. De andra är för enfärgade för att man ska se vilket håll som är rätt.
+const SPIN_SIZE = 4;
+const spinStart = (picture) => Array.from({ length: SPIN_SIZE * SPIN_SIZE }, (_, i) => (picture.tiles.includes(i) ? 1 + Math.floor(Math.random() * 3) : 0));
+const spinCorrect = (picture, rot) => picture.tiles.filter((i) => rot[i] === 0).length;
+
 // Alla delar i programordning. Uppvärmningen ligger utanför planen.
-const SEGMENT_ORDER = ['skiss', 'ordning', 'kanot', 'zoom', 'narmast', 'pussel', 'labyrint', 'emoji', 'swipe', 'bomb', 'king', 'final'];
+const SEGMENT_ORDER = ['skiss', 'ordning', 'kanot', 'zoom', 'narmast', 'pussel', 'snurr', 'labyrint', 'emoji', 'swipe', 'bomb', 'king', 'final'];
 
 // test = null för ett vanligt parti. I testläget: { segments: [...], humanIds: [...] }, en omgång per del.
 // mem = { seen: [...], used: [] }: seen är det TV:n redan spelat, used fylls med det som väljs nu.
@@ -245,10 +263,16 @@ function buildPlan(playerIds = [], test = null, mem = null) {
   // Lagspelen kräver jämnt antal spelare. Lagen lottas om inför varje lagspel, med nya par varje gång.
   const metBefore = new Set();
   const even = playerIds.length >= 2 && playerIds.length % 2 === 0;
-  if (want('kanot') && even) plan.push({ type: 'kanot', teams: makeTeams(playerIds, metBefore) });
+  if (want('kanot') && even) plan.push({ type: 'kanot', course: K.makeCourse(), teams: makeTeams(playerIds, metBefore) });
   if (want('zoom')) for (const a of freshPick(zoomAnimals, n(3), (x) => `zoom:${x.name}`, mem)) plan.push({ type: 'zoom', ...zoomRound(a) });
   if (want('narmast')) for (const q of freshPick(narmastQs, n(3), (x) => `narmast:${x.id}`, mem)) plan.push({ type: 'narmast', q });
   if (want('pussel')) plan.push({ type: 'pussel', puzzle: freshPick(puzzles, 1, (x) => `pussel:${x.id}`, mem)[0], start: scramble() });
+  if (want('snurr')) {
+    // Inte ett djur som redan har varit med i Zoomen i samma parti.
+    const zoomed = new Set(plan.filter((x) => x.type === 'zoom').map((x) => x.img));
+    const picture = freshPick(spinPictures.filter((x) => !zoomed.has(x.img)), 1, (x) => `snurr:${x.img}`, mem)[0];
+    plan.push({ type: 'snurr', picture, start: spinStart(picture) });
+  }
   if (want('labyrint') && even) {
     plan.push({ type: 'labyrint', maze: M.generate(MAZE_W, MAZE_H), teams: makeTeams(playerIds, metBefore) });
   }
@@ -338,6 +362,11 @@ class Room {
     return [...this.players.values()].filter((p) => p.connected);
   }
 
+  // De som är med i den pågående omgången. Den som kom in mitt i en omgång väntar till nästa (sitOut).
+  activePlayers() {
+    return this.connectedPlayers().filter((p) => !p.sitOut);
+  }
+
   addOrRejoin({ playerId, name, emoji }) {
     let p = playerId && this.players.get(playerId);
     if (p) {
@@ -347,7 +376,6 @@ class Room {
       if (emoji && this.phase === 'lobby' && !this.takenEmojis(p.id).includes(emoji)) p.emoji = emoji;
       return { player: p };
     }
-    if (this.phase !== 'lobby') return { error: 'Spelet har redan startat. Vänta tills nästa omgång.' };
     if (emoji && this.takenEmojis().includes(emoji)) return { error: 'Den figuren är redan tagen. Välj en annan.', emojiTaken: true };
     if (this.players.size >= 10) return { error: 'Rummet är fullt (max 10 spelare).' };
     const id = 'p' + Math.random().toString(36).slice(2, 10);
@@ -359,9 +387,41 @@ class Room {
       ready: false,
       connected: true,
       dropAt: null,
+      sitOut: false,
     };
     this.players.set(id, p);
+    if (this.phase !== 'lobby') this.joinLate(p);
     return { player: p };
+  }
+
+  // Någon ny går med när spelet redan är i gång. Man börjar på 0 poäng och är med från nästa omgång,
+  // eller direkt om omgången inte har börjat än.
+  joinLate(p) {
+    p.history = [];
+    const waiting = ['countdown', 'segment-intro', 'round-ready'].includes(this.phase);
+    p.sitOut = !waiting;
+    if (this.phase === 'podium') return;
+    // Lagen i de lagspel som är kvar lottas om, så att den nya kommer med. Är antalet udda vilar en spelare,
+    // i första hand någon som inte är uppkopplad och annars den som kom sist.
+    const from = this.phase === 'segment-intro' ? this.roundIndex : this.roundIndex + 1;
+    const met = new Set();
+    this.plan.forEach((spec, i) => {
+      if (!spec.teams) return;
+      if (i < from) return spec.teams.forEach((t) => met.add([t.x, t.y].sort().join('|')));
+      let ids = [...this.players.keys()];
+      if (ids.length % 2) {
+        const rest = [...this.players.values()].reverse().find((x) => !x.connected) || p;
+        ids = ids.filter((id) => id !== rest.id);
+      }
+      spec.teams = makeTeams(ids, met);
+    });
+    // Den nya får också vara kingen en gång, om Kingen inte redan är över.
+    const last = this.plan.map((x) => x.type).lastIndexOf('king');
+    if (!this.test && last >= from) {
+      const used = new Set(this.plan.filter((x) => x.type === 'king').map((x) => x.prompt));
+      const prompt = shuffle(kingPrompts.filter((x) => !used.has(x)))[0] || kingPrompts[0];
+      this.plan.splice(last + 1, 0, { type: 'king', kingId: p.id, prompt });
+    }
   }
 
   takenEmojis(selfId) {
@@ -395,8 +455,15 @@ class Room {
     this.changed();
   }
 
+  // Redo: i lobbyn för att starta spelet, och inför varje ny del när man har läst reglerna.
   setReady(playerId, ready) {
     const p = this.players.get(playerId);
+    if (p && this.phase === 'segment-intro' && !p.sitOut) {
+      if (ready) this.round.ready.add(playerId);
+      else this.round.ready.delete(playerId);
+      this.changed();
+      return this.checkProgress();
+    }
     if (!p || this.phase !== 'lobby') return;
     p.ready = !!ready;
     this.changed();
@@ -408,6 +475,15 @@ class Room {
     // I testläget räcker det med en spelare.
     const min = this.test ? 1 : 2;
     if (this.phase === 'lobby' && ps.length >= min && ps.some((p) => !p.bot) && ps.every((p) => p.ready)) this.startGame();
+  }
+
+  // Någon svarar inte: efter en stund får den som själv är redo starta delen ändå.
+  canForceStart() {
+    return this.phase === 'segment-intro' && Date.now() - this.round.introAt >= T(DUR.forceStart);
+  }
+
+  forceStart(playerId) {
+    if (this.canForceStart() && this.round.ready.has(playerId)) this.beginSegment();
   }
 
   // ---------- fasstyrning ----------
@@ -458,6 +534,7 @@ class Room {
   }
 
   nextRound() {
+    for (const p of this.players.values()) p.sitOut = false;
     const prevType = this.roundIndex >= 0 ? this.plan[this.roundIndex].type : 'warmup';
     this.roundIndex++;
     // En king som lämnat spelet hoppas över.
@@ -476,14 +553,27 @@ class Room {
       answers: new Map(),
       next: new Set(),
       votes: new Map(),
+      ready: new Set(),
+      introAt: Date.now(),
       results: null,
     };
     if (spec.type !== prevType) {
-      this.setPhase('segment-intro', T(DUR.segmentIntro), () => this.startRound());
+      // Ny del: reglerna visas tills alla har tryckt Redo i mobilen.
+      const r = this.round;
+      setTimeout(() => {
+        if (this.round === r && this.phase === 'segment-intro') this.changed();
+      }, T(DUR.forceStart) + 50);
+      this.setPhase('segment-intro', null, null);
     } else {
       // En kort nedräkning mellan omgångar av samma del, så att alla hinner titta upp.
       this.setPhase('round-ready', T(DUR.roundReady), () => this.startRound());
     }
+  }
+
+  // Alla är redo för en ny del. En kort nedräkning innan det börjar.
+  beginSegment() {
+    if (this.phase !== 'segment-intro') return;
+    this.setPhase('round-ready', T(DUR.roundReady), () => this.startRound());
   }
 
   startRound() {
@@ -533,6 +623,11 @@ class Room {
         for (const p of this.players.values()) r.boards.set(p.id, { board: [...r.spec.start], moves: 0, solvedAt: null });
         this.setPhase('play', T(DUR.pussel), () => this.endPlay());
         break;
+      case 'snurr':
+        r.spins = new Map();
+        for (const p of this.players.values()) r.spins.set(p.id, { rot: [...r.spec.start], moves: 0, solvedAt: null });
+        this.setPhase('play', T(DUR.snurr), () => this.endPlay());
+        break;
       case 'kanot': {
         r.boats = r.spec.teams.map(() => K.newBoat());
         r.lastStroke = new Map();
@@ -566,7 +661,7 @@ class Room {
 
   answer(playerId, data) {
     const p = this.players.get(playerId);
-    if (!p || !data) return;
+    if (!p || !data || p.sitOut) return;
     const r = this.round;
     const now = Date.now();
 
@@ -669,6 +764,22 @@ class Room {
     return { ok: true, board: st.board, solved: !!st.solvedAt };
   }
 
+  // Snurrpusslet: vrid en bricka ett kvarts varv medurs.
+  spinTile(playerId, { i }) {
+    const r = this.round;
+    if (this.phase !== 'play' || !r || r.type !== 'snurr') return null;
+    const st = r.spins.get(playerId);
+    if (!st) return null;
+    const n = Number(i);
+    if (st.solvedAt || !r.spec.picture.tiles.includes(n)) return { ok: false, rot: st.rot, solved: !!st.solvedAt };
+    st.rot[n] = (st.rot[n] + 1) % 4;
+    st.moves++;
+    if (spinCorrect(r.spec.picture, st.rot) === r.spec.picture.tiles.length) st.solvedAt = Date.now();
+    this.changed();
+    if (st.solvedAt) this.checkProgress();
+    return { ok: true, solved: !!st.solvedAt };
+  }
+
   // ---------- labyrinten ----------
 
   teamOf(playerId) {
@@ -726,14 +837,14 @@ class Room {
   // En skriven gissning. Svaret går direkt tillbaka så att mobilen kan säga rätt eller fel.
   zoomGuess(playerId, { text }) {
     const r = this.round;
-    if (this.phase !== 'play' || !r || r.type !== 'zoom' || !this.players.has(playerId)) return null;
+    if (this.phase !== 'play' || !r || r.type !== 'zoom' || !this.players.has(playerId) || this.players.get(playerId).sitOut) return null;
     const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 30);
     if (!t) return null;
     const a = r.answers.get(playerId) || { guesses: [], right: false, locked: false, at: null };
     if (a.locked) return { right: a.right, left: 0 };
     a.guesses.push(t);
     a.at = Date.now();
-    a.right = S.guessMatches(t, r.spec.names);
+    a.right = S.guessMatches(t, r.spec.names, knownAnimals);
     a.locked = a.right || a.guesses.length >= ZOOM_GUESSES;
     r.answers.set(playerId, a);
     this.changed();
@@ -778,7 +889,7 @@ class Room {
   kanotStep(dtMs, now = Date.now()) {
     for (const boat of this.round.boats) {
       if (boat.finishedAt) continue;
-      K.step(boat, dtMs);
+      K.step(this.round.spec.course, boat, dtMs);
       if (boat.x >= K.LENGTH) {
         boat.x = K.LENGTH;
         boat.finishedAt = now;
@@ -837,7 +948,7 @@ class Room {
   // och vilka som inte passar uppmaningen alls (bad). Man röstar inte på sitt eget svar.
   vote(playerId, data) {
     const r = this.round;
-    if (this.phase !== 'vote' || !r || r.type !== 'king' || !this.players.has(playerId)) return;
+    if (this.phase !== 'vote' || !r || r.type !== 'king' || !this.players.has(playerId) || this.players.get(playerId).sitOut) return;
     const allowed = new Set(r.candidates.map((c) => c.id).filter((id) => id !== playerId));
     const list = (k) => (Array.isArray(data && data[k]) ? data[k].filter((x) => allowed.has(x)) : []);
     const bad = new Set(list('bad'));
@@ -878,7 +989,8 @@ class Room {
 
   hostNext() {
     if (this.phase === 'reveal' || this.phase === 'warmup-reveal') return this.nextRound();
-    if (this.phase === 'segment-intro' || this.phase === 'round-ready') return this.startRound();
+    if (this.phase === 'segment-intro') return this.beginSegment();
+    if (this.phase === 'round-ready') return this.startRound();
     // I testläget kan man hoppa förbi en pågående del direkt. Botarna hinner svara först.
     if (!this.test) return;
     if (this.beforeSkip) this.beforeSkip();
@@ -893,15 +1005,23 @@ class Room {
 
   // Går vidare direkt när alla anslutna är klara.
   checkProgress() {
-    const ps = this.connectedPlayers();
+    const ps = this.activePlayers();
     if (!ps.length) return;
     const r = this.round;
     if (this.phase === 'lobby') return this.maybeStart();
+    if (this.phase === 'segment-intro') {
+      if (ps.every((p) => r.ready.has(p.id))) this.beginSegment();
+      return;
+    }
     if (this.phase === 'warmup' && ps.every((p) => r.answers.has(p.id))) return this.revealWarmup();
     if (this.phase === 'warmup-reveal' && ps.every((p) => r.next.has(p.id))) return this.nextRound();
     if (this.phase === 'play') {
       if (r.type === 'pussel') {
         if (ps.every((p) => r.boards.get(p.id) && r.boards.get(p.id).solvedAt)) return this.endPlay();
+        return;
+      }
+      if (r.type === 'snurr') {
+        if (ps.every((p) => r.spins.get(p.id) && r.spins.get(p.id).solvedAt)) return this.endPlay();
         return;
       }
       if (r.type === 'swipe') {
@@ -925,7 +1045,7 @@ class Room {
     if (r.type === 'king' && !r.voteDone) return this.startKingVote();
     clearInterval(this.loop);
     const end = Date.now();
-    const players = [...this.players.values()];
+    const players = [...this.players.values()].filter((p) => !p.sitOut);
     let rows;
 
     if (r.type === 'king') {
@@ -1005,6 +1125,18 @@ class Room {
               perf: st.solvedAt ? 100 : correct,
               tiebreak: st.solvedAt ? ms : 0,
               detail: { solved: !!st.solvedAt, ms: ms == null ? null : Math.round(ms / SCALE), correct, moves: st.moves },
+            };
+          }
+          case 'snurr': {
+            const st = r.spins.get(p.id);
+            if (!st) return { ...base, perf: -1, tiebreak: 0, detail: null };
+            const correct = spinCorrect(r.spec.picture, st.rot);
+            const ms = st.solvedAt ? st.solvedAt - r.playStart : null;
+            return {
+              ...base,
+              perf: st.solvedAt ? 100 : correct,
+              tiebreak: st.solvedAt ? ms : 0,
+              detail: { solved: !!st.solvedAt, ms: ms == null ? null : Math.round(ms / SCALE), correct, total: r.spec.picture.tiles.length, moves: st.moves },
             };
           }
           case 'zoom': {
@@ -1089,7 +1221,7 @@ class Room {
     const kingId = r.spec.kingId;
     const kingA = r.answers.get(kingId);
     // Röster på ett svar räknas bara från de andra, inte från den som skrev det.
-    const votersFor = (pid) => Math.max(1, this.connectedPlayers().filter((x) => x.id !== pid).length);
+    const votersFor = (pid) => Math.max(1, this.activePlayers().filter((x) => x.id !== pid).length);
     const countVotes = (pid, key) => [...r.votes.entries()].filter(([voter, v]) => voter !== pid && v[key].has(pid)).length;
     let same = 0;
     const rows = [];
@@ -1147,6 +1279,7 @@ class Room {
     for (const p of this.players.values()) {
       p.ready = !!p.bot;
       p.points = START_POINTS;
+      p.sitOut = false;
     }
     this.plan = [];
     this.roundIndex = -1;
@@ -1162,7 +1295,10 @@ class Room {
 
   playerStatus(p) {
     const r = this.round;
+    if (p.sitOut) return null;
     switch (this.phase) {
+      case 'segment-intro':
+        return r.ready.has(p.id) ? 'done' : 'waiting';
       case 'lobby':
         return p.ready ? 'ready' : 'waiting';
       case 'warmup':
@@ -1172,6 +1308,7 @@ class Room {
       case 'play': {
         const a = r.answers.get(p.id);
         if (r.type === 'pussel') return r.boards && r.boards.get(p.id) && r.boards.get(p.id).solvedAt ? 'done' : 'waiting';
+        if (r.type === 'snurr') return r.spins && r.spins.get(p.id) && r.spins.get(p.id).solvedAt ? 'done' : 'waiting';
         if (r.type === 'labyrint') {
           const t = this.teamOf(p.id);
           return t && r.balls && r.balls[t.id].finishedAt ? 'done' : 'waiting';
@@ -1202,12 +1339,14 @@ class Room {
       points: p.points,
       connected: p.connected,
       bot: !!p.bot,
+      sitOut: !!p.sitOut,
       status: this.playerStatus(p),
     }));
   }
 
   standings() {
     return [...this.players.values()]
+      .filter((p) => !(this.phase === 'podium' && p.sitOut))
       .map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, points: p.points }))
       .sort((a, b) => b.points - a.points);
   }
@@ -1256,6 +1395,9 @@ class Room {
     const v = { ...this.base(), me: { id: p.id, name: p.name, emoji: p.emoji, points: p.points, ready: p.ready } };
     const r = this.round;
     if (this.phase === 'podium') v.standings = this.standings();
+    // Kom in mitt i en omgång: man ser inget av den, bara att man är med från nästa.
+    v.me.sitOut = !!p.sitOut;
+    if (p.sitOut) return v;
     if (!r) return v;
     if (r.type === 'warmup') {
       const a = r.answers.get(p.id);
@@ -1265,6 +1407,10 @@ class Room {
       return v;
     }
     v.round = this.roundPublic(r, false, p);
+    if (this.phase === 'segment-intro') {
+      v.me.introReady = r.ready.has(p.id);
+      v.canForceStart = this.canForceStart();
+    }
     if (this.phase === 'play') {
       const a = r.answers.get(p.id);
       v.myAnswer = a ? { ...a } : null;
@@ -1346,6 +1492,22 @@ class Room {
         }
         return o;
       }
+      case 'snurr': {
+        // Bilden skickas redan när reglerna visas, så att alla har hunnit ladda den när det börjar.
+        const o = { type: 'snurr', img: spec.picture.img };
+        if (this.phase === 'play' || reveal) Object.assign(o, { name: spec.picture.name, size: SPIN_SIZE, total: spec.picture.tiles.length });
+        if (this.phase === 'play') {
+          const ms = (st) => (st.solvedAt ? Math.round((st.solvedAt - r.playStart) / SCALE) : null);
+          if (p) {
+            const st = r.spins.get(p.id);
+            o.tiles = spec.picture.tiles;
+            if (st) o.mine = { rot: st.rot, moves: st.moves, solved: !!st.solvedAt, ms: ms(st) };
+          } else {
+            o.progress = Object.fromEntries([...r.spins].map(([pid, st]) => [pid, { correct: spinCorrect(spec.picture, st.rot), solved: !!st.solvedAt, ms: ms(st) }]));
+          }
+        }
+        return o;
+      }
       case 'zoom': {
         const o = { type: 'zoom', guessesMax: ZOOM_GUESSES };
         if (this.phase === 'play') {
@@ -1369,7 +1531,8 @@ class Room {
         return o;
       }
       case 'kanot': {
-        const o = { type: 'kanot', teams: this.teamsPublic(spec.teams), length: K.LENGTH, half: K.HALF };
+        const o = { type: 'kanot', teams: this.teamsPublic(spec.teams), length: K.LENGTH, half: K.HALF, reach: K.REACH, rockR: K.ROCK_R };
+        if (forTv && (this.phase === 'play' || reveal)) o.course = spec.course;
         if (this.phase === 'play' || reveal) {
           o.boats = r.boats.map((b) => ({
             x: Math.round(b.x * 100) / 100,
@@ -1377,6 +1540,9 @@ class Room {
             th: Math.round(b.th * 1000) / 1000,
             nL: b.nL,
             nR: b.nR,
+            stuck: b.stuck > 0,
+            // Hur mycket kanoten pekar fel. Positivt: den måste svänga åt vänster.
+            err: Math.round(K.steerError(spec.course, b) * 100) / 100,
             finished: !!b.finishedAt,
             ms: b.finishedAt ? b.finishedAt - r.playStart : null,
           }));
@@ -1519,4 +1685,4 @@ function pickKeys(obj, keys) {
   return Object.fromEntries(keys.map((k) => [k, obj[k]]));
 }
 
-module.exports = { SEEN_MAX, freshPick, Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED };
+module.exports = { SEEN_MAX, freshPick, Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED, spinStart, spinCorrect };

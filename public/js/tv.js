@@ -179,6 +179,7 @@
 
   function statusMark(p, s) {
     const done = s.phase === 'lobby' ? p.status === 'ready' : p.status === 'done';
+    if (p.sitOut) return '<span class="st soon">strax</span>';
     if (!p.status) return '<span class="st"></span>';
     return done ? '<span class="st done" title="Klar"></span>' : '<span class="st">···</span>';
   }
@@ -216,7 +217,7 @@
       case 'segment-intro':
         return buildIntro(s);
       case 'round-ready':
-        stage.innerHTML = `<div class="intro"><p class="kicker">${esc(s.segment.title)}</p><h1 class="round-h"><span class="mark">Omgång ${s.segment.index} av ${s.segment.count}</span></h1></div>`;
+        stage.innerHTML = `<div class="intro"><p class="kicker">${esc(s.segment.title)}</p><h1 class="round-h"><span class="mark">${s.segment.count > 1 ? `Omgång ${s.segment.index} av ${s.segment.count}` : 'Nu kör vi!'}</span></h1></div>`;
         return;
       case 'play':
         return buildPlay(s);
@@ -233,10 +234,11 @@
 
   function update(s) {
     if (s.phase === 'lobby') return buildLobby(s);
+    if (s.phase === 'segment-intro') return updateIntro(s);
     if (s.phase === 'warmup') return buildWarmup(s);
     if (s.phase === 'play' && s.round && s.round.type === 'swipe') return updateSwipe(s);
     if (s.phase === 'play' && s.round && s.round.type === 'king') return buildPlay(s);
-    if (s.phase === 'play' && s.round && s.round.type === 'pussel') return updatePussel(s);
+    if (s.phase === 'play' && s.round && (s.round.type === 'pussel' || s.round.type === 'snurr')) return updatePussel(s);
     if (s.phase === 'play' && s.round && s.round.type === 'labyrint') return updateLabyrint(s);
     if (s.phase === 'play' && s.round && s.round.type === 'kanot') return updateKanot(s);
     if (s.phase === 'play' && s.round && s.round.type === 'bomb') return updateBomb(s);
@@ -306,7 +308,26 @@
         }</p>
         <ul>${seg.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
         ${TEAM_GAMES.includes(seg.type) && s.round && s.round.teams ? `<div class="lab-teams">${s.round.teams.map((t) => teamChip(t, '', ROLE_LABELS[seg.type])).join('')}</div>` : ''}
+        <div class="intro-foot">
+          <div><p class="ready-count" id="readycount"></p><p class="soft" id="readywho"></p></div>
+          <button class="quiet" id="force">Starta ändå</button>
+          ${s.qr ? `<div class="again"><p class="soft">Tappat spelet eller vill vara med? Skanna och tryck på ditt namn.</p><div class="qr sheet"><img src="${s.qr}" alt="QR-kod för att komma in i spelet"></div></div>` : ''}
+        </div>
       </div>`;
+    if (s.round && s.round.type === 'snurr') new Image().src = zoomImg(s.round.img, 0);
+    $('#force').addEventListener('click', () => socket.emit('host:next'));
+    updateIntro(s);
+  }
+
+  // Delen börjar när alla har läst klart och tryckt Redo i mobilen.
+  function updateIntro(s) {
+    const ps = s.players.filter((p) => p.connected && !p.sitOut);
+    const waiting = ps.filter((p) => p.status !== 'done');
+    const c = $('#readycount');
+    if (!c) return;
+    c.innerHTML = `<b>${ps.length - waiting.length}</b> av ${ps.length} är redo`;
+    $('#readywho').textContent =
+      waiting.length && waiting.length < ps.length && waiting.length <= 3 ? `Väntar på ${waiting.map((p) => p.name).join(' och ')}` : 'Läs klart och tryck Redo i mobilen';
   }
 
   // ---------- spel ----------
@@ -340,6 +361,17 @@
           <div>
             <p class="prompt" style="font-size:3rem">Lägg pusslet i mobilen</p>
             <p class="sub">Snabbast löst vinner. Hinner ingen, vinner flest brickor på rätt plats.</p>
+            <div class="bars" id="bars"></div>
+          </div>
+        </div>`;
+      updatePussel(s);
+    } else if (r.type === 'snurr') {
+      stage.innerHTML = `
+        <div class="pz-stage">
+          <div class="pz-big sheet"><img src="${zoomImg(r.img, 0)}" alt=""></div>
+          <div>
+            <p class="prompt" style="font-size:3rem">Vrid brickorna rätt i mobilen</p>
+            <p class="sub">Tryck på en bricka så snurrar den ett kvarts varv. Snabbast löst vinner.</p>
             <div class="bars" id="bars"></div>
           </div>
         </div>`;
@@ -566,90 +598,180 @@
     requestAnimationFrame(loop);
   }
 
+  // Fårans mitt vid x, samma mjuka kurva som i server/kanot.js.
+  function riverY(course, x) {
+    const b = course.bends;
+    for (let i = 1; i < b.length; i++) {
+      if (x > b[i][0]) continue;
+      const t = Math.max(0, (x - b[i - 1][0]) / (b[i][0] - b[i - 1][0]));
+      return b[i - 1][1] + (b[i][1] - b[i - 1][1]) * (0.5 - 0.5 * Math.cos(Math.PI * t));
+    }
+    return b[b.length - 1][1];
+  }
+
+  function riverLayout(canvas, r) {
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    const n = r.teams.length;
+    const gap = Math.min(16, H * 0.03);
+    const laneH = Math.min((H - gap * (n - 1)) / n, H * 0.62);
+    const left = W * 0.03;
+    const right = W * 0.95;
+    return {
+      W, H, gap, laneH, left, right,
+      top0: (H - (laneH * n + gap * (n - 1))) / 2,
+      sx: (right - left) / r.length,
+      sy: laneH / 2 / (r.reach + r.half + 0.5),
+    };
+  }
+
+  // Stränder, vatten, stenar och mållinje ändras inte under racet och ritas en gång i en egen bild.
+  function riverBackground(r, L, dpr) {
+    const bg = document.createElement('canvas');
+    bg.width = Math.round(L.W * dpr);
+    bg.height = Math.round(L.H * dpr);
+    const ctx = bg.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    r.teams.forEach((t, i) => {
+      const top = L.top0 + i * (L.laneH + L.gap);
+      const mid = top + L.laneH / 2;
+      const X = (x) => L.left + x * L.sx;
+      const Y = (y) => mid + y * L.sy;
+      const edge = (side, from, to) => {
+        const pts = [];
+        const d = from < to ? 0.5 : -0.5;
+        for (let x = from; d > 0 ? x <= to : x >= to; x += d) pts.push([X(x), Y(riverY(r.course, x) + side * r.half)]);
+        return pts;
+      };
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(0, top, L.W, L.laneH, 16);
+      ctx.fillStyle = '#1d4a3c';
+      ctx.fill();
+      ctx.clip();
+      // Tuvor på stränderna
+      ctx.fillStyle = 'rgba(79, 227, 176, 0.13)';
+      for (let k = 0; k < 90; k++) {
+        const gx = ((k * 137.5 + i * 53) % 1000) / 1000;
+        const gy = ((k * 61.8 + i * 29) % 100) / 100;
+        ctx.beginPath();
+        ctx.ellipse(gx * L.W, top + gy * L.laneH, 9, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Vattnet, med ljus strandkant
+      const up = edge(-1, -6, r.length + 8);
+      const down = edge(1, r.length + 8, -6);
+      const g = ctx.createLinearGradient(0, top, 0, top + L.laneH);
+      g.addColorStop(0, '#2a62ab');
+      g.addColorStop(1, '#1f4a8a');
+      ctx.beginPath();
+      [...up, ...down].forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = '#d9c48a';
+      ctx.lineWidth = Math.max(2, L.sy * 0.28);
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // Mållinjen
+      const y0 = Y(riverY(r.course, r.length) - r.half);
+      const y1 = Y(riverY(r.course, r.length) + r.half);
+      const cs = Math.max(4, (y1 - y0) / 8);
+      for (let row = 0; row * cs < y1 - y0; row++)
+        for (let col = 0; col < 2; col++) {
+          ctx.fillStyle = (row + col) % 2 ? '#f5f1ff' : '#15122e';
+          ctx.fillRect(X(r.length) + col * cs, y0 + row * cs, cs, Math.min(cs, y1 - y0 - row * cs));
+        }
+      // Stenarna. De är lika höga som breda i metern på höjden, så att de ser runda ut.
+      for (const k of r.course.rocks) {
+        const rad = r.rockR * L.sy * 1.15;
+        const rx = Math.max(rad, r.rockR * L.sx);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath();
+        ctx.ellipse(X(k.x), Y(k.y) + rad * 0.25, rx * 1.35, rad * 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#6d6a80';
+        ctx.beginPath();
+        ctx.ellipse(X(k.x), Y(k.y), rx, rad, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#9a97ad';
+        ctx.beginPath();
+        ctx.ellipse(X(k.x) - rx * 0.2, Y(k.y) - rad * 0.3, rx * 0.55, rad * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.strokeStyle = t.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(1.5, top + 1.5, L.W - 3, L.laneH - 3, 15);
+      ctx.stroke();
+      ctx.fillStyle = t.color;
+      ctx.font = `700 ${Math.max(13, Math.min(24, L.laneH * 0.13))}px Figtree, system-ui, sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`Lag ${t.name}  ${t.x.emoji}${t.y.emoji}`, 14, top + 10);
+    });
+    return bg;
+  }
+
   function drawRiver(canvas, st, now) {
     const r = st.round;
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
-    if (!W || !H) return;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    if (!W || !H || !r.course) return;
+    const key = `${W}x${H}x${dpr}`;
+    if (st.bgKey !== key) {
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
+      st.layout = riverLayout(canvas, r);
+      st.bg = riverBackground(r, st.layout, dpr);
+      st.bgKey = key;
     }
+    const L = st.layout;
     const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(st.bg, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const n = r.teams.length;
-    const gap = Math.min(16, H * 0.03);
-    const laneH = Math.min((H - gap * (n - 1)) / n, H * 0.4);
-    const top0 = (H - (laneH * n + gap * (n - 1))) / 2;
-    const left = W * 0.02;
-    const right = W * 0.96;
-    const sx = (right - left) / r.length;
-    const sy = (laneH * 0.36) / r.half;
 
     r.teams.forEach((t, i) => {
-      const top = top0 + i * (laneH + gap);
-      const mid = top + laneH / 2;
-      // Vatten och strandkanter
-      const g = ctx.createLinearGradient(0, top, 0, top + laneH);
-      g.addColorStop(0, '#1d3a6b');
-      g.addColorStop(0.5, '#25508f');
-      g.addColorStop(1, '#1d3a6b');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(left, top, right - left + W * 0.02, laneH, 14);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(79, 227, 176, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      // Vågor som rör sig
-      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+      const mid = L.top0 + i * (L.laneH + L.gap) + L.laneH / 2;
+      // Vågor som följer med strömmen
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
       ctx.lineWidth = 2;
-      for (let k = 0; k < 14; k++) {
-        const wx = left + (((k * 97 + now * 0.03) % (right - left)) + (right - left)) % (right - left);
-        const wy = top + laneH * (0.2 + ((k * 37) % 60) / 100);
+      for (let k = 0; k < 16; k++) {
+        const x = (k * 6.7 + now * 0.0022) % r.length;
+        const wx = L.left + x * L.sx;
+        const wy = mid + (riverY(r.course, x) + (((k * 37) % 60) / 60 - 0.5) * r.half * 1.3) * L.sy;
         ctx.beginPath();
         ctx.moveTo(wx, wy);
-        ctx.quadraticCurveTo(wx + 10, wy - 4, wx + 20, wy);
+        ctx.quadraticCurveTo(wx + 8, wy - 4, wx + 16, wy);
         ctx.stroke();
       }
-      // Mållinje
-      const cs = Math.max(6, laneH / 10);
-      for (let row = 0; row * cs < laneH; row++) {
-        for (let col = 0; col < 2; col++) {
-          ctx.fillStyle = (row + col) % 2 ? '#f5f1ff' : '#15122e';
-          ctx.fillRect(right + col * cs, top + row * cs, cs, Math.min(cs, top + laneH - (top + row * cs)));
-        }
-      }
-      // Lagets namn
-      ctx.fillStyle = t.color;
-      ctx.font = `700 ${Math.max(14, laneH * 0.16)}px Figtree, system-ui, sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`Lag ${t.name}  ${t.x.emoji}${t.y.emoji}`, left + 12, top + 8);
 
       // Kanoten
       const b = st.disp[t.id];
       if (!b) return;
-      const cx = left + b.x * sx;
-      const cy = mid + b.y * sy;
-      const ang = Math.atan2(Math.sin(b.th) * sy, Math.cos(b.th) * sx);
-      const len = Math.max(40, Math.min(laneH * 0.9, W * 0.07));
-      const wid = len * 0.28;
+      const stuck = r.boats[t.id] && r.boats[t.id].stuck;
+      const cx = L.left + b.x * L.sx + (stuck ? Math.sin(now / 25) * 2 : 0);
+      const cy = mid + b.y * L.sy;
+      const ang = Math.atan2(Math.sin(b.th) * L.sy, Math.cos(b.th) * L.sx);
+      const len = Math.max(30, Math.min(L.sy * r.half * 1.7, W * 0.055));
+      const wid = len * 0.3;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(ang);
       for (const sp of st.splashes.filter((x) => x.team === t.id)) {
         const age = (now - sp.at) / 450;
         const side = sp.side === 'L' ? -1 : 1;
-        ctx.fillStyle = `rgba(200, 235, 255, ${0.8 * (1 - age)})`;
+        ctx.fillStyle = `rgba(220, 242, 255, ${0.9 * (1 - age)})`;
         ctx.beginPath();
         ctx.arc(-len * 0.1 - age * len * 0.3, side * (wid * 0.9 + age * wid * 0.6), wid * (0.25 + age * 0.4), 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.shadowColor = t.color;
-      ctx.shadowBlur = 16;
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 8;
       ctx.fillStyle = t.color;
       ctx.beginPath();
       ctx.moveTo(len / 2, 0);
@@ -659,14 +781,18 @@
       ctx.shadowBlur = 0;
       ctx.fillStyle = 'rgba(21, 18, 46, 0.55)';
       ctx.beginPath();
-      ctx.ellipse(0, 0, len * 0.3, wid * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, len * 0.32, wid * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `${wid * 0.9}px system-ui, sans-serif`;
+      ctx.font = `${wid * 0.95}px system-ui, sans-serif`;
       ctx.fillText(t.x.emoji, cx - Math.cos(ang) * len * 0.15, cy - Math.sin(ang) * len * 0.15);
       ctx.fillText(t.y.emoji, cx + Math.cos(ang) * len * 0.15, cy + Math.sin(ang) * len * 0.15);
+      if (stuck) {
+        ctx.font = `${Math.max(18, len * 0.5)}px system-ui, sans-serif`;
+        ctx.fillText('💥', cx + Math.cos(ang) * len * 0.6, cy - len * 0.45);
+      }
     });
   }
 
@@ -813,12 +939,14 @@
     const bars = $('#bars');
     if (!bars || !s.round) return;
     const pr = s.round.progress || {};
+    const total = s.round.total || 8;
     bars.innerHTML = s.players
+      .filter((p) => !p.sitOut)
       .map((p) => {
         const x = pr[p.id] || { correct: 0 };
-        const label = x.solved ? `<span class="ok">${(x.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s</span>` : `${x.correct}/8`;
+        const label = x.solved ? `<span class="ok">${(x.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s</span>` : `${x.correct}/${total}`;
         return `<div class="bar"><span class="em">${esc(p.emoji)}</span><span>${esc(p.name)}</span>
-          <div class="track"><div class="fill ${x.solved ? 'done' : ''}" style="width:${x.solved ? 100 : (x.correct / 8) * 100}%"></div></div><span class="pts">${label}</span></div>`;
+          <div class="track"><div class="fill ${x.solved ? 'done' : ''}" style="width:${x.solved ? 100 : (x.correct / total) * 100}%"></div></div><span class="pts">${label}</span></div>`;
       })
       .join('');
   }
@@ -868,6 +996,10 @@
         return d.solved
           ? `Löst på ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s <span class="soft">· ${d.moves} drag</span>`
           : `${d.correct} av 8 rätt <span class="soft">· ej löst</span>`;
+      case 'snurr':
+        return d.solved
+          ? `Löst på ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s <span class="soft">· ${d.moves} tryck</span>`
+          : `${d.correct} av ${d.total} rätt <span class="soft">· ej löst</span>`;
       case 'zoom':
         return `${d.guesses.map((g, i) => (i === d.guesses.length - 1 && d.right ? `<b class="ok">${esc(g)}</b>` : `<s class="soft">${esc(g)}</s>`)).join(' ')}${
           d.right ? ` <span class="soft">· ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s</span>` : ''
@@ -969,6 +1101,9 @@
     } else if (r.type === 'pussel') {
       left = `<h2><span class="mark">${esc(r.name)}</span></h2>
         <div class="pz-big sheet" style="max-width:24rem"><svg viewBox="0 0 300 300">${r.svg}</svg></div>`;
+    } else if (r.type === 'snurr') {
+      left = `<h2><span class="mark">${esc(r.name)}</span></h2>
+        <div class="pz-big sheet" style="max-width:24rem"><img src="${zoomImg(r.img, 0)}" alt=""></div>`;
     } else if (r.type === 'labyrint') {
       const order = [...r.balls].sort((a, b) => (a.finished !== b.finished ? (a.finished ? -1 : 1) : a.finished ? a.ms - b.ms : a.left - b.left));
       const best = order[0];
@@ -1057,7 +1192,7 @@
     }
     setTimeout(() => {
       map.invalidateSize();
-      map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 6 });
+      map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 6, animate: false });
     }, 50);
   }
 

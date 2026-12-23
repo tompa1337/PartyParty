@@ -130,21 +130,31 @@ function editDistance(a, b) {
     for (let j = 1; j <= b.length; j++)
     {
       dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      // Två bokstäver i fel ordning räknas som ett fel (girraf → giraff).
+      // Två bokstäver i fel ordning räknas som ett fel (tigre → tiger).
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
     }
   return dp[a.length][b.length];
 }
-function guessMatches(guess, names) {
+// others: andra djur. Är gissningen ett annat djur, eller mer lik ett annat djur, räknas den inte som
+// ett stavfel. Annars skulle björn godkännas för hjort, eftersom det bara skiljer en bokstav i ordstammen.
+function guessMatches(guess, names, others = []) {
   const words = (t) => normAnswer(t).replace(/^(en|ett|a|an|the) /, '');
   const g = words(guess);
   if (!g) return false;
-  return names.some((n) => {
-    const t = words(n);
-    if (g === t || stemAnswer(g) === stemAnswer(t)) return true;
-    const tol = t.length <= 3 ? 0 : t.length <= 7 ? 1 : 2;
-    return editDistance(g, t) <= tol || editDistance(stemAnswer(g), stemAnswer(t)) <= tol;
-  });
+  const gs = stemAnswer(g);
+  const same = (n) => g === words(n) || gs === stemAnswer(words(n));
+  if (names.some(same)) return true;
+  if (others.some(same)) return false;
+  const dist = (n) => Math.min(editDistance(g, words(n)), editDistance(gs, stemAnswer(words(n))));
+  const close = names
+    .filter((n) => {
+      const len = words(n).length;
+      return dist(n) <= (len <= 3 ? 0 : len <= 5 ? 1 : 2);
+    })
+    .map(dist);
+  if (!close.length) return false;
+  const best = Math.min(...close);
+  return !others.some((n) => !names.includes(n) && dist(n) < best);
 }
 
 module.exports = {

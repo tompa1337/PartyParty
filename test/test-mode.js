@@ -43,7 +43,7 @@ function hello(cookie, test) {
   const direct = await get('/test.html');
   assert.notStrictEqual(direct.status, 200, 'testsidan får inte gå att nå som vanlig fil');
 
-  const segments = ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'emoji', 'swipe', 'king', 'final'];
+  const segments = ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final'];
 
   // 2. Utan inloggning blir det ett vanligt rum även om man ber om testläge
   const fake = await hello(null, { segments, bots: 3 });
@@ -74,6 +74,7 @@ function hello(cookie, test) {
       done.add(key);
       if (st.round) types.add(st.round.type);
       if (st.warmup) types.add('warmup');
+      if (st.phase === 'segment-intro') s.emit('player:ready', { ready: true });
       if (st.phase === 'warmup') s.emit('player:answer', { choice: 1 });
       if (st.phase === 'reveal' || st.phase === 'warmup-reveal') s.emit('player:next');
       if (st.phase === 'vote') s.emit('player:vote', { yes: [] });
@@ -89,14 +90,14 @@ function hello(cookie, test) {
           s.emit('player:answer', { text: 'Näsa' });
         }
         // Pussel och Höger eller vänster hoppas över med Enter på TV:n.
-        if (t === 'pussel' || t === 'swipe') setTimeout(() => tv.s.emit('host:next'), 50);
+        if (t === 'pussel' || t === 'snurr' || t === 'swipe') setTimeout(() => tv.s.emit('host:next'), 50);
       }
     });
   });
 
-  // 3 spelare (udda) ger inga lagspel: 9 delar med en omgång var.
-  assert.strictEqual(room.plan.length, 9, 'en omgång per del');
-  for (const t of ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'emoji', 'swipe', 'king', 'final']) assert(types.has(t), `${t} spelades inte`);
+  // 3 spelare (udda) ger inga lagspel: 10 delar med en omgång var.
+  assert.strictEqual(room.plan.length, 10, 'en omgång per del');
+  for (const t of ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final']) assert(types.has(t), `${t} spelades inte`);
   assert.strictEqual(final.standings.length, 3);
 
   // 4. Bara några delar valda, utan uppvärmning

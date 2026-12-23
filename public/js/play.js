@@ -17,12 +17,14 @@
     saved = null;
   }
   let joined = false;
+  let replaced = null; // någon fortsätter spela som mig på en annan mobil
   let state = null;
   let screenKey = null;
   let ui = {}; // tillstånd för den aktuella skärmen (karta, swipe och så vidare)
 
   // ---------- anslutning ----------
   socket.on('connect', () => {
+    if (replaced) return;
     if (saved && saved.playerId && (!urlCode || urlCode === saved.code)) join(saved.code, saved.name, saved.emoji, saved.playerId, true);
     else if (!joined) showJoin();
   });
@@ -32,8 +34,25 @@
     render();
   });
 
-  function join(code, name, emoji, playerId, silent) {
-    socket.emit('player:join', { code, name, emoji, playerId }, (res) => {
+  // Någon tryckte på mitt namn på en annan mobil. Den här slutar styra, men det går att ta tillbaka.
+  socket.on('taken-over', () => {
+    replaced = saved;
+    joined = false;
+    screenKey = 'replaced';
+    teardown();
+    timerEl.classList.remove('on');
+    app.innerHTML = `<div class="center"><h1 class="title-sm">Du spelar på en annan mobil nu</h1><p class="lead">Någon valde ${esc((replaced && replaced.name) || 'ditt namn')} på en annan mobil.</p></div>
+      <button class="full" id="back">Fortsätt här i stället</button>`;
+    $('#back').addEventListener('click', () => {
+      const r = replaced;
+      replaced = null;
+      if (r) join(r.code, r.name, r.emoji, r.playerId, true, true);
+      else showJoin();
+    });
+  });
+
+  function join(code, name, emoji, playerId, silent, takeOver) {
+    socket.emit('player:join', { code, name, emoji, playerId, takeOver }, (res) => {
       if (res.error) {
         if (silent) {
           localStorage.removeItem('pp-player');
@@ -59,6 +78,7 @@
     let emoji = (saved && saved.emoji) || EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
     app.innerHTML = `
       <h1 class="title"><span class="mark">Gå med</span></h1>
+      <div id="again" hidden></div>
       <div><label for="code">Rumskod</label><input id="code" class="code" type="text" maxlength="4" autocomplete="off" value="${esc(urlCode || (saved && saved.code) || '')}"></div>
       <div><label for="name">Ditt namn</label><input id="name" type="text" maxlength="16" autocomplete="nickname" value="${esc((saved && saved.name) || '')}"></div>
       <div><label>Välj figur</label><div class="emojis">${EMOJIS.map((e) => `<button type="button" data-e="${e}" class="${e === emoji ? 'on' : ''}">${e}</button>`).join('')}</div></div>
@@ -71,12 +91,50 @@
     };
     buttons.forEach((b) => b.addEventListener('click', () => choose(b.dataset.e)));
 
+    // Spelet är redan i gång, eller någon har tappat sin plats: tryck på sitt namn för att fortsätta med sina poäng.
+    let sure = null; // spelare som är inne på en annan mobil, tryck en gång till för att ta över
+    let last = {};
+    const drawAgain = (res) => {
+      last = res;
+      const box = $('#again');
+      if (!box) return;
+      const list = (res.players || [])
+        .filter((p) => res.started || !p.connected)
+        .sort((a, b) => a.connected - b.connected);
+      const html = list.length
+        ? `<p class="lead"><b>${res.started ? 'Spelet är i gång.' : 'Har du redan gått med?'}</b> Tryck på ditt namn för att fortsätta${res.started ? ' med dina poäng' : ''}.</p>
+          <div class="again-list">${list
+            .map(
+              (p) => `<button type="button" data-id="${esc(p.id)}" class="${p.connected ? 'in' : ''}"><span class="em">${esc(p.emoji)}</span><span class="nm">${esc(p.name)}</span><span class="info">${
+                sure === p.id ? 'Tryck igen för att ta över' : p.connected ? 'är inne nu' : res.started ? `${fmt(p.points)} poäng` : 'fortsätt'
+              }</span></button>`
+            )
+            .join('')}</div>
+          ${res.full ? '' : `<p class="lead" style="margin-top:22px"><b>Ny i spelet?</b> ${res.started ? 'Du är med från nästa steg och börjar på 0 poäng.' : ''}</p>`}`
+        : '';
+      if (box.dataset.html === html) return;
+      box.dataset.html = html;
+      box.innerHTML = html;
+      box.hidden = !html;
+      box.querySelectorAll('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          const p = list.find((x) => x.id === b.dataset.id);
+          if (p.connected && sure !== p.id) {
+            sure = p.id;
+            return drawAgain(last);
+          }
+          join($('#code').value.trim().toUpperCase(), p.name, p.emoji, p.id, false, true);
+        })
+      );
+    };
+
     // Figurer som någon annan redan valt går inte att välja.
     const refreshTaken = () => {
       const code = $('#code') && $('#code').value.trim().toUpperCase();
       if (!code || code.length !== 4) return;
       socket.emit('room:peek', { code }, (res) => {
         if (screenKey !== 'join' || !res) return;
+        drawAgain(res);
         const taken = new Set(res.taken || []);
         buttons.forEach((b) => {
           b.disabled = taken.has(b.dataset.e);
@@ -107,9 +165,9 @@
   function render() {
     const s = state;
     if (!s || !s.me) return;
-    const key = `${s.phase}:${s.roundIndex}`;
+    const key = `${s.phase}:${s.roundIndex}${s.me.sitOut ? ':vilar' : ''}`;
     clock.set(s.remainingMs, key);
-    timerEl.classList.toggle('on', s.remainingMs != null && !['lobby', 'podium', 'countdown', 'segment-intro', 'round-ready'].includes(s.phase));
+    timerEl.classList.toggle('on', s.remainingMs != null && !s.me.sitOut && !['lobby', 'podium', 'countdown', 'segment-intro', 'round-ready'].includes(s.phase));
     meEl.innerHTML = `<span class="em">${esc(s.me.emoji)}</span><span class="nm">${esc(s.me.name)}</span>${
       s.phase === 'lobby' ? '' : `<span class="pts">${fmt(s.me.points)}</span>`
     }`;
@@ -138,6 +196,12 @@
   }
 
   function build(s) {
+    if (s.me.sitOut) {
+      return waitingScreen(
+        '<span class="mark">Du är med!</span>',
+        s.phase === 'podium' ? 'Spelet är precis slut. Du är med från början i nästa.' : 'Du kommer in när nästa steg börjar. Titta på TV:n så länge.'
+      );
+    }
     switch (s.phase) {
       case 'lobby':
         return buildLobby(s);
@@ -150,11 +214,10 @@
       case 'segment-intro':
         if (s.segment.type === 'labyrint' && s.round && s.round.mate) return labyrintIntro(s);
         if ((s.segment.type === 'kanot' || s.segment.type === 'bomb') && s.round && s.round.mate) return teamIntro(s);
-        app.innerHTML = `<div class="center"><p class="lead soft">Nästa del</p>${segTitle(s)}
-          <p class="lead">${s.segment.rules.map(esc).join('. ')}.</p><p class="soft">Snart börjar det. Titta på TV:n.</p></div>`;
-        return;
+        if (s.round && s.round.type === 'snurr') new Image().src = animalImg(s.round.img);
+        return introScreen(s, '');
       case 'round-ready':
-        app.innerHTML = `<div class="center"><p class="lead soft">${esc(s.segment.title)}</p><h1 class="title"><span class="mark">Omgång ${s.segment.index} av ${s.segment.count}</span></h1><p class="lead">Titta på TV:n.</p></div>`;
+        app.innerHTML = `<div class="center"><p class="lead soft">${esc(s.segment.title)}</p><h1 class="title"><span class="mark">${s.segment.count > 1 ? `Omgång ${s.segment.index} av ${s.segment.count}` : 'Nu kör vi!'}</span></h1><p class="lead">Titta på TV:n.</p></div>`;
         return;
       case 'play':
         return buildPlay(s);
@@ -169,7 +232,44 @@
     }
   }
 
+  // Ny del: läs reglerna i lugn och ro. Delen börjar när alla har tryckt Redo.
+  function introScreen(s, personal) {
+    app.innerHTML = `<div class="intro-phone">
+        <p class="lead soft" style="margin:0">Nästa del</p>
+        ${segTitle(s)}
+        ${personal}
+        <ul class="rules">${s.segment.rules.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      </div>
+      <div class="intro-foot">
+        <button class="ready-btn" id="ready"></button>
+        <p class="soft" id="readyinfo"></p>
+        <button class="quiet" id="force" hidden>Starta utan dem som inte svarar</button>
+      </div>`;
+    $('#ready').addEventListener('click', () => {
+      if (navigator.vibrate) navigator.vibrate(30);
+      socket.emit('player:ready', { ready: !state.me.introReady });
+    });
+    $('#force').addEventListener('click', () => socket.emit('player:force-start'));
+    updateIntro(s);
+  }
+
+  function updateIntro(s) {
+    const b = $('#ready');
+    if (!b) return;
+    const ps = s.players.filter((p) => p.connected && !p.sitOut);
+    const waiting = ps.filter((p) => p.status !== 'done');
+    const me = !!s.me.introReady;
+    b.classList.toggle('is-ready', me);
+    b.textContent = me ? '✓ Redo!' : 'Jag är redo';
+    $('#readyinfo').textContent = me
+      ? `Väntar på ${waiting.length > 3 ? `${waiting.length} spelare` : waiting.map((p) => p.name).join(', ').replace(/, ([^,]*)$/, ' och $1')}.`
+      : 'Tryck när du har läst klart. Det börjar när alla är redo.';
+    $('#force').hidden = !(me && s.canForceStart && waiting.length);
+  }
+
   function update(s) {
+    if (s.me.sitOut) return;
+    if (s.phase === 'segment-intro') return updateIntro(s);
     if (s.phase === 'lobby') return buildLobby(s);
     if (s.phase === 'play' && s.round && s.round.type === 'labyrint') return updateLabyrint(s);
     if (s.phase === 'play' && s.round && s.round.type === 'kanot') return updateKanot(s);
@@ -260,6 +360,7 @@
     if (r.type === 'final') return playFinal(s);
     if (r.type === 'king') return playKing(s);
     if (r.type === 'pussel') return playPussel(s);
+    if (r.type === 'snurr') return playSnurr(s);
     if (r.type === 'labyrint') return playLabyrint(s);
     if (r.type === 'kanot') return playKanot(s);
     if (r.type === 'zoom') return playZoom(s);
@@ -330,14 +431,9 @@
     const r = s.round;
     const text =
       r.type === 'kanot'
-        ? `Du paddlar på <b>${r.mySide === 'L' ? 'vänster' : 'höger'}</b> sida och ${esc(r.mate.name)} på ${r.mySide === 'L' ? 'höger' : 'vänster'}. Paddla i takt, annars svänger kanoten!`
-        : `Den ena ser bomben och klipper, den andra läser manualen och säger vilken tråd. Ni byter efter varje bomb.`;
-    app.innerHTML = `<div class="center">
-      <p class="lead soft">Nästa del</p>
-      ${segTitle(s)}
-      ${teamHead(r)}
-      <p class="lead">${text}</p>
-      <p class="soft">Snart börjar det. Titta på TV:n.</p></div>`;
+        ? `Du paddlar på <b>${r.mySide === 'L' ? 'vänster' : 'höger'}</b> sida och ${esc(r.mate.name)} på ${r.mySide === 'L' ? 'höger' : 'vänster'}. När du paddlar svänger kanoten åt <b>${r.mySide === 'L' ? 'höger' : 'vänster'}</b>.`
+        : `Du och ${esc(r.mate.name)} turas om att klippa och läsa manualen.`;
+    introScreen(s, `${teamHead(r)}<p class="lead">${text}</p>`);
   }
 
   // ---------- Kanotracet ----------
@@ -346,16 +442,16 @@
     return `${(r.mySides || []).join('')}|${b && b.finished ? 1 : 0}`;
   }
 
-  // Tips utifrån hur kanoten svänger: positiv kurs betyder att den svänger åt höger (nedåt på TV:n).
+  // Tips utifrån hur fåran svänger en bit fram. err > 0 betyder att kanoten måste svänga åt vänster.
   function kanotHint(r) {
     const b = r.boats[r.myTeam];
     const sides = r.mySides || [r.mySide];
-    if (Math.abs(b.th) < 0.12) return 'Rakt fram! Håll takten.';
-    const turningRight = b.th > 0;
-    if (sides.length > 1) return turningRight ? 'Kanoten svänger åt höger, paddla mer på höger sida.' : 'Kanoten svänger åt vänster, paddla mer på vänster sida.';
-    const mine = sides[0];
-    const needMe = (mine === 'R') === turningRight;
-    return needMe ? 'Kanoten svänger bort från din sida. <b>Paddla mer!</b>' : 'Kanoten svänger mot din sida. <b>Vänta lite.</b>';
+    if (b.stuck) return 'Krock! <b>Kanoten sitter fast en liten stund.</b>';
+    if (Math.abs(b.err) < 0.15) return 'Bra kurs! Håll takten.';
+    const left = b.err > 0;
+    const turn = `Ni ska svänga åt ${left ? 'vänster' : 'höger'}.`;
+    if (sides.length > 1) return `${turn} <b>Paddla mer på ${left ? 'höger' : 'vänster'} sida.</b>`;
+    return `${turn} <b>${(sides[0] === 'R') === left ? 'Paddla mer!' : 'Vänta lite.'}</b>`;
   }
 
   function updateKanot(s) {
@@ -504,13 +600,10 @@
 
   function labyrintIntro(s) {
     const r = s.round;
-    app.innerHTML = `<div class="center">
-      <p class="lead soft">Nästa del</p>
-      ${segTitle(s)}
-      ${teamHead(r)}
-      <p class="lead">${AXIS_TEXT[r.myAxis]} ${esc(r.mate.name)} styr ${r.myAxis === 'x' ? 'upp och ner' : 'vänster och höger'}.</p>
-      <p class="lead">Lotsa er boll genom labyrinten på TV:n till 🏁. Prata med varandra!</p>
-      <p class="soft">Snart börjar det. Titta på TV:n.</p></div>`;
+    introScreen(
+      s,
+      `${teamHead(r)}<p class="lead">${AXIS_TEXT[r.myAxis]} ${esc(r.mate.name)} styr ${r.myAxis === 'x' ? 'upp och ner' : 'vänster och höger'}. Prata med varandra!</p>`
+    );
   }
 
   function labKey(r) {
@@ -652,6 +745,69 @@
         <h1 class="title-sm"><span class="mark">Löst!</span></h1>
         <div class="pz-full"><svg viewBox="0 0 300 300">${r.svg}</svg></div>
         <p class="lead">${mine.ms != null ? `${(mine.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} sekunder, ` : ''}${mine.moves} drag. Väntar på de andra.</p>
+      </div>`;
+  }
+
+  // Snurrpusslet: alla brickor ligger rätt men är snurrade. Tryck för att vrida ett kvarts varv.
+  const animalImg = (img) => `/animals/${encodeURIComponent(img)}-0.webp`;
+  function playSnurr(s) {
+    const r = s.round;
+    const mine = r.mine;
+    if (!mine) return waitingScreen('Snurrpusslet', 'Titta på TV:n.');
+    if (mine.solved) return snurrDone(r, mine);
+    const src = animalImg(r.img);
+    const n = r.size;
+    let turns = [...mine.rot]; // antal kvarts varv, räknas bara uppåt så att brickan alltid vrids medurs
+    let moves = mine.moves;
+    let done = false;
+    app.innerHTML = `
+      <div class="pz-head">
+        <div class="pz-thumb"><img src="${src}" alt=""></div>
+        <div><p class="lead" style="margin:0"><b>Vrid brickorna rätt</b></p><p class="soft" style="margin:4px 0 0">Tryck på en bricka så snurrar den ett kvarts varv.</p></div>
+      </div>
+      <div class="sn" id="sn" style="--n:${n}">${turns
+        .map((_, i) => `<div class="sn-tile" data-i="${i}" style="background-image:url('${src}');background-position:${((i % n) * 100) / (n - 1)}% ${(Math.floor(i / n) * 100) / (n - 1)}%"></div>`)
+        .join('')}</div>
+      <p class="count" id="mv"></p>`;
+    const tiles = [...app.querySelectorAll('.sn-tile')];
+    const place = () => {
+      tiles.forEach((el, i) => (el.style.transform = `rotate(${turns[i] * 90}deg)`));
+      $('#mv').textContent = `${moves} tryck`;
+    };
+    place();
+    const free = new Set(r.tiles);
+    tiles.forEach((el, i) => {
+      if (!free.has(i)) return;
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (done) return;
+        turns[i]++;
+        moves++;
+        place();
+        done = r.tiles.every((x) => turns[x] % 4 === 0);
+        socket.emit('player:spin', { i }, (res) => {
+          if (!res) return;
+          if (!res.ok && res.rot && !res.solved) {
+            turns = [...res.rot];
+            done = false;
+            place();
+          }
+          if (res.solved) {
+            if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+            $('#sn').classList.add('solved');
+            ui.timeouts.push(setTimeout(() => snurrDone(r, { moves, ms: null }), 700));
+          }
+        });
+      });
+    });
+  }
+
+  function snurrDone(r, mine) {
+    app.innerHTML = `
+      <div class="center">
+        <h1 class="title-sm"><span class="mark">Löst!</span></h1>
+        <div class="pz-full"><img src="${animalImg(r.img)}" alt="${esc(r.name)}"></div>
+        <p class="lead">${mine.ms != null ? `${(mine.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} sekunder, ` : ''}${mine.moves} tryck. Väntar på de andra.</p>
       </div>`;
   }
 
@@ -962,6 +1118,11 @@
           ? `Löst på ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} sekunder med ${d.moves} drag.`
           : `${d.correct} av 8 brickor på rätt plats.`;
       }
+      if (r.type === 'snurr') {
+        what = d.solved
+          ? `Löst på ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} sekunder med ${d.moves} tryck.`
+          : `${d.correct} av ${d.total} brickor rätt vända.`;
+      }
       if (r.type === 'zoom' || r.type === 'emoji') {
         const facit = esc(r.type === 'zoom' ? r.name : r.answer);
         what = d.right
@@ -990,7 +1151,7 @@
     } else {
       what = r.type === 'final' ? `Inget svar. Rätt svar var ${esc(r.options[r.correct])}.` : 'Inget svar den här gången.';
     }
-    const n = s.players.length;
+    const n = s.results && s.results.rows ? s.results.rows.length : s.players.length;
     app.innerHTML = `
       <div class="center">
         ${isFinal && !(res && res.detail && res.detail.right) ? '' : `<p class="lead">Plats ${res ? res.place : n} av ${n}</p>`}

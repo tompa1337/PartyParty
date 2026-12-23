@@ -170,14 +170,22 @@ io.on('connection', (socket) => {
     if (typeof ack !== 'function') return;
     const r = rooms.get(String(code || '').toUpperCase());
     if (!r) return ack({ exists: false, taken: [] });
-    ack({ exists: true, taken: r.takenEmojis(), started: r.phase !== 'lobby' });
+    // Spelarna skickas med så att den som har tappat spelet kan trycka på sitt namn och fortsätta.
+    const players = [...r.players.values()].filter((p) => !p.bot).map((p) => ({ id: p.id, name: p.name, emoji: p.emoji, points: p.points, connected: p.connected }));
+    ack({ exists: true, taken: r.takenEmojis(), started: r.phase !== 'lobby', full: r.players.size >= 10, players });
   });
 
   // En spelare går med eller återansluter.
-  socket.on('player:join', ({ code, name, emoji, playerId: pid } = {}, ack) => {
+  socket.on('player:join', ({ code, name, emoji, playerId: pid, takeOver } = {}, ack) => {
     const r = rooms.get(String(code || '').toUpperCase());
     const reply = typeof ack === 'function' ? ack : () => {};
     if (!r) return reply({ error: 'Hittar inget rum med den koden.' });
+    if (takeOver) {
+      if (!r.players.has(pid)) return reply({ error: 'Den spelaren finns inte längre i rummet.' });
+      // Spelaren flyttar till den här mobilen. En annan mobil som var inne med samma namn släpps.
+      socket.to(`player:${pid}`).emit('taken-over');
+      io.in(`player:${pid}`).socketsLeave(`player:${pid}`);
+    }
     const res = r.addOrRejoin({ playerId: pid, name, emoji });
     if (res.error) return reply({ error: res.error });
     room = r;
@@ -189,7 +197,7 @@ io.on('connection', (socket) => {
   });
 
   const forPlayer = (fn) => (data, ack) => {
-    if (role !== 'player' || !room) return;
+    if (role !== 'player' || !room || !socket.rooms.has(`player:${playerId}`)) return;
     const out = fn(data || {});
     if (typeof ack === 'function') ack(out === undefined ? { ok: true } : out);
   };
@@ -197,9 +205,11 @@ io.on('connection', (socket) => {
   socket.on('player:ready', forPlayer((d) => room.setReady(playerId, d.ready !== false)));
   socket.on('player:answer', forPlayer((d) => room.answer(playerId, d)));
   socket.on('player:swipe', forPlayer((d) => room.swipe(playerId, d)));
+  socket.on('player:force-start', forPlayer(() => room.forceStart(playerId)));
   socket.on('player:next', forPlayer(() => room.pressNext(playerId)));
   socket.on('player:vote', forPlayer((d) => room.vote(playerId, d)));
   socket.on('player:puzzle', forPlayer((d) => room.puzzleMove(playerId, d)));
+  socket.on('player:spin', forPlayer((d) => room.spinTile(playerId, d)));
   socket.on('player:steer', forPlayer((d) => room.steer(playerId, d)));
   socket.on('player:guess', forPlayer((d) => room.zoomGuess(playerId, d)));
   socket.on('player:paddle', forPlayer((d) => room.paddle(playerId, d)));
