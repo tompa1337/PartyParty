@@ -14,6 +14,17 @@ const ids = (n) => Array.from({ length: n }, (_, i) => 'p' + i);
     assert(types(4).includes(t), `${t} ska finnas med 4 spelare`);
     assert(!types(5).includes(t), `${t} ska inte finnas med 5 spelare`);
   }
+  // Ingen ska få samma lagkamrat två gånger i ett parti, och alla ska vara med i varje lagspel.
+  for (const count of [4, 6, 8, 10]) {
+    for (let i = 0; i < 300; i++) {
+      const rounds = buildPlan(ids(count)).filter((x) => x.teams).map((x) => x.teams);
+      const pairs = rounds.flat().map((t) => [t.x, t.y].sort().join('|'));
+      assert.strictEqual(rounds.length, 3);
+      assert.strictEqual(new Set(pairs).size, pairs.length, `samma par två gånger med ${count} spelare`);
+      for (const r of rounds) assert.strictEqual(new Set(r.flatMap((t) => [t.x, t.y])).size, count);
+    }
+  }
+  assert.strictEqual(buildPlan(ids(2)).filter((x) => x.teams).length, 3, 'två spelare är samma lag varje gång');
 }
 
 // 2. Bomberna: varje bomb har exakt ett giltigt svar, och manualen täcker alla trådantal.

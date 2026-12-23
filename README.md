@@ -10,7 +10,7 @@ Ett partyspel för soffan. TV:n visar spelet, alla spelar med sin egen mobil och
 
 Alla börjar på 0. I vanliga omgångar får man **placeringspoäng**: sist får 100 och varje plats uppåt ger 100 till. Med 6 spelare blir det 600, 500, 400, 300, 200 och 100. Rätt går alltid före snabbt: tiden räknas bara mellan dem som är lika bra. Delad placering delar på poängen. Efter varje omgång visar TV:n en topplista med allas svar och totalpoäng.
 
-I **lagspelen** (Kanotracet, Labyrinten och Bombdesarmeringen) spelar man i lag om två, och de kommer bara med när ni är ett jämnt antal. Lagen lottas om inför varje lagspel. Båda i laget får samma placering och delar på poängen för de platserna. Med fyra spelare får vinnarlaget 350 var och det andra laget 150 var. Lämnar någon mitt i tar lagkamraten över: styr åt alla håll, paddlar på båda sidor eller ser både bomben och manualen.
+I **lagspelen** (Kanotracet, Labyrinten och Bombdesarmeringen) spelar man i lag om två, och de kommer bara med när ni är ett jämnt antal. Lagen lottas om inför varje lagspel, och med minst fyra spelare får alla en ny lagkamrat varje gång. Båda i laget får samma placering och delar på poängen för de platserna. Med fyra spelare får vinnarlaget 350 var och det andra laget 150 var. Lämnar någon mitt i tar lagkamraten över: styr åt alla håll, paddlar på båda sidor eller ser både bomben och manualen.
 
 I **finalen** är det fem snabba frågor. Snabbast rätt svar får 100 × antal spelare, nästa 100 mindre och så vidare. Fel eller inget svar ger 0.
 

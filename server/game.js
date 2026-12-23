@@ -242,14 +242,15 @@ function buildPlan(playerIds = [], test = null, mem = null) {
   const n = (normal) => (test ? 1 : normal);
   if (want('skiss')) for (const lm of freshPick(landmarks, n(3), (x) => `skiss:${x.id}`, mem)) plan.push({ type: 'skiss', landmark: lm });
   if (want('ordning')) for (const items of pickInventionRounds(n(3), 5, mem)) plan.push({ type: 'ordning', items });
-  // Lagspelen kräver jämnt antal spelare. Lagen lottas om inför varje lagspel.
+  // Lagspelen kräver jämnt antal spelare. Lagen lottas om inför varje lagspel, med nya par varje gång.
+  const metBefore = new Set();
   const even = playerIds.length >= 2 && playerIds.length % 2 === 0;
-  if (want('kanot') && even) plan.push({ type: 'kanot', teams: makeTeams(playerIds) });
+  if (want('kanot') && even) plan.push({ type: 'kanot', teams: makeTeams(playerIds, metBefore) });
   if (want('zoom')) for (const a of freshPick(zoomAnimals, n(3), (x) => `zoom:${x.name}`, mem)) plan.push({ type: 'zoom', ...zoomRound(a) });
   if (want('narmast')) for (const q of freshPick(narmastQs, n(3), (x) => `narmast:${x.id}`, mem)) plan.push({ type: 'narmast', q });
   if (want('pussel')) plan.push({ type: 'pussel', puzzle: freshPick(puzzles, 1, (x) => `pussel:${x.id}`, mem)[0], start: scramble() });
   if (want('labyrint') && even) {
-    plan.push({ type: 'labyrint', maze: M.generate(MAZE_W, MAZE_H), teams: makeTeams(playerIds) });
+    plan.push({ type: 'labyrint', maze: M.generate(MAZE_W, MAZE_H), teams: makeTeams(playerIds, metBefore) });
   }
   if (want('emoji')) for (const g of freshPick(emojiRiddles, n(3), (x) => `emoji:${x.answer}`, mem)) plan.push({ type: 'emoji', ...emojiRound(g) });
   if (want('swipe')) {
@@ -260,7 +261,7 @@ function buildPlan(playerIds = [], test = null, mem = null) {
     ]);
     plan.push({ type: 'swipe', pair, words });
   }
-  if (want('bomb') && even) plan.push({ type: 'bomb', teams: makeTeams(playerIds) });
+  if (want('bomb') && even) plan.push({ type: 'bomb', teams: makeTeams(playerIds, metBefore) });
   if (want('king')) {
     // Kingen: en omgång per spelare. I testläget en omgång där du själv är kingen.
     const kings = test ? [(test.humanIds && test.humanIds[0]) || playerIds[0]].filter(Boolean) : shuffle(playerIds);
@@ -290,8 +291,18 @@ function emojiRound(riddle) {
 }
 
 // Lottar lag om två. I varje lag styr den ena vänster–höger (x) och den andra upp–ner (y).
-function makeTeams(playerIds) {
-  const ids = shuffle(playerIds);
+// metBefore: par som redan spelat ihop. Lottningen görs om tills så få som möjligt av dem återkommer,
+// och de nya paren läggs till. Med minst fyra spelare räcker det till nya par i alla tre lagspelen.
+function makeTeams(playerIds, metBefore = new Set()) {
+  const key = (a, b) => [a, b].sort().join('|');
+  const pairKeys = (ids) => ids.flatMap((id, i) => (i % 2 ? [key(ids[i - 1], id)] : []));
+  const repeats = (ids) => pairKeys(ids).filter((k) => metBefore.has(k)).length;
+  let ids = shuffle(playerIds);
+  for (let i = 0; i < 300 && repeats(ids); i++) {
+    const next = shuffle(playerIds);
+    if (repeats(next) < repeats(ids)) ids = next;
+  }
+  pairKeys(ids).forEach((k) => metBefore.add(k));
   const teams = [];
   for (let i = 0; i + 1 < ids.length; i += 2) {
     const c = TEAM_COLORS[teams.length % TEAM_COLORS.length];
