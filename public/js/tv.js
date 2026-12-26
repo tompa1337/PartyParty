@@ -242,6 +242,7 @@
     if (s.phase === 'play' && s.round && s.round.type === 'labyrint') return updateLabyrint(s);
     if (s.phase === 'play' && s.round && s.round.type === 'kanot') return updateKanot(s);
     if (s.phase === 'play' && s.round && s.round.type === 'bomb') return updateBomb(s);
+    if (s.phase === 'play' && s.round && s.round.type === 'maskin') return updateMaskin(s);
     if (s.phase === 'play' && s.round && s.round.type === 'zoom') return updateZoomWho(s);
     if (s.phase === 'vote') return buildVote(s);
     if (s.phase === 'reveal') {
@@ -327,7 +328,7 @@
     if (!c) return;
     c.innerHTML = `<b>${ps.length - waiting.length}</b> av ${ps.length} är redo`;
     $('#readywho').textContent =
-      waiting.length && waiting.length < ps.length && waiting.length <= 3 ? `Väntar på ${waiting.map((p) => p.name).join(' och ')}` : 'Läs klart och tryck Redo i mobilen';
+      waiting.length && waiting.length < ps.length && waiting.length <= 3 ? `Väntar på ${waiting.map((p) => p.name).join(', ').replace(/, ([^,]*)$/, ' och $1')}` : 'Läs klart och tryck Redo i mobilen';
   }
 
   // ---------- spel ----------
@@ -405,6 +406,20 @@
         <div class="opts">${optsHtml(r.options)}</div>
         <p class="sub">Fler emojis kommer hela tiden. Svara i mobilen, tidigt rätt svar slår sent.</p>`;
       startEmoji($('#er'), r);
+    } else if (r.type === 'maskin') {
+      stage.innerHTML = `
+        <div class="mx-stage" id="mx">
+          <div class="mx-boiler">${boilerSvg()}</div>
+          <div>
+            <p class="prompt" style="font-size:3.2rem">Ropa ut er order!</p>
+            <p class="sub">Hör du en sak som finns på din panel? Tryck på den.</p>
+            <p class="mx-total" id="mxtotal"></p>
+            <div class="bars" id="bars"></div>
+            <div class="mx-shouts" id="mxshouts"></div>
+          </div>
+          <div class="mx-event" id="mxevent" hidden></div>
+        </div>`;
+      updateMaskin(s);
     } else if (r.type === 'bomb') {
       stage.innerHTML = `
         <div class="bomb-top"><span class="bomb-ico">💣</span><div><p class="prompt" style="font-size:3rem">Desarmera så många bomber ni hinner</p>
@@ -796,6 +811,84 @@
     });
   }
 
+  // ---------- Maskinrummet ----------
+  // Pannan: visaren går från grönt till rött och ångan pyser när trycket är högt.
+  function boilerSvg() {
+    const arc = (from, to, color) => {
+      const p = (v) => {
+        const a = ((-120 + v * 2.4 - 90) * Math.PI) / 180;
+        return `${(200 + Math.cos(a) * 92).toFixed(1)} ${(235 + Math.sin(a) * 92).toFixed(1)}`;
+      };
+      return `<path d="M${p(from)} A92 92 0 0 1 ${p(to)}" fill="none" stroke="${color}" stroke-width="18"/>`;
+    };
+    return `<svg viewBox="0 0 400 460">
+      <defs>
+        <linearGradient id="mxcopper" x1="0" x2="1"><stop offset="0" stop-color="#7a3f24"/><stop offset=".35" stop-color="#e08a52"/><stop offset="1" stop-color="#6b341d"/></linearGradient>
+        <linearGradient id="mxpipe" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9c4e6"/><stop offset="1" stop-color="#5d5788"/></linearGradient>
+      </defs>
+      <g class="mx-steam">${[60, 105, 300, 345].map((x, i) => `<circle cx="${x}" cy="70" r="${18 + (i % 2) * 6}" style="animation-delay:${i * 0.35}s"/>`).join('')}</g>
+      <path d="M82 190V96M318 190V96" stroke="url(#mxpipe)" stroke-width="30" stroke-linecap="round"/>
+      <rect x="58" y="78" width="48" height="20" rx="8" fill="#8f89bd"/><rect x="294" y="78" width="48" height="20" rx="8" fill="#8f89bd"/>
+      <path d="M8 300H60M340 300H392" stroke="#6f699c" stroke-width="26"/>
+      <rect x="46" y="130" width="308" height="270" rx="90" fill="url(#mxcopper)"/>
+      <path d="M50 190H350M50 345H350" stroke="#4a2415" stroke-width="7" opacity=".7"/>
+      ${[80, 120, 160, 200, 240, 280, 320].map((x) => `<circle cx="${x}" cy="178" r="5" fill="#f3c19b"/><circle cx="${x}" cy="357" r="5" fill="#f3c19b"/>`).join('')}
+      <circle cx="200" cy="235" r="122" fill="#2b1a3a"/><circle cx="200" cy="235" r="112" fill="#f7f1e3"/>
+      ${arc(0, 55, '#3fc896')}${arc(55, 78, '#ffb547')}${arc(78, 100, '#ff5a6b')}
+      <text x="200" y="318" text-anchor="middle" font-size="24" font-weight="800" fill="#3a2a4d">TRYCK</text>
+      <g id="mxneedle" class="mx-needle"><path d="M193 240L200 152L207 240Z" fill="#26183a"/></g>
+      <circle cx="200" cy="235" r="14" fill="#26183a"/>
+      <path d="M110 400L92 446M290 400L308 446" stroke="#6f699c" stroke-width="22" stroke-linecap="round"/>
+      <rect x="150" y="372" width="100" height="58" rx="14" fill="#2b1a3a"/>
+      <path class="mx-fire" d="M172 424q-10-22 8-40q2 14 12 16q-2-18 12-30q22 24 18 54z" fill="#ff8f3d"/>
+    </svg>`;
+  }
+
+  function updateMaskin(s) {
+    const r = s.round;
+    const box = $('#mx');
+    if (!box || r.heat == null) return;
+    $('#mxneedle').style.transform = `rotate(${-120 + r.heat * 2.4}deg)`;
+    box.classList.toggle('warm', r.heat >= 55);
+    box.classList.toggle('hot', r.heat >= 78);
+    setHtml($('#mxtotal'), `<b>${r.total}</b> ${r.total === 1 ? 'order klar' : 'order klara'}${r.booms ? ` <span class="bad">💥 ${r.booms}</span>` : ''}`);
+    const top = Math.max(8, ...Object.values(r.scores));
+    setHtml(
+      $('#bars'),
+      s.players
+        .filter((p) => p.id in r.scores)
+        .map(
+          (p) => `<div class="bar"><span class="em">${esc(p.emoji)}</span><span>${esc(p.name)}</span>
+          <div class="track"><div class="fill" style="width:${(r.scores[p.id] / top) * 100}%"></div></div><span class="pts">${r.scores[p.id]}</span></div>`
+        )
+        .join('')
+    );
+    // Testläget: botar kan inte ropa, så deras ordrar visas här.
+    setHtml(
+      $('#mxshouts'),
+      (r.shouts || [])
+        .map((x) => {
+          const p = s.players.find((y) => y.id === x.id);
+          return p ? `<span class="chip sheet">${esc(p.emoji)} ”${esc(x.text)}!”</span>` : '';
+        })
+        .join('')
+    );
+    const e = r.event;
+    const ev = $('#mxevent');
+    ev.hidden = !e;
+    ev.className = `mx-event ${e ? e.kind : ''}`;
+    setHtml(
+      ev,
+      !e
+        ? ''
+        : e.kind === 'alarm'
+          ? `<span class="ico">🚨</span><h1>LARM!</h1><p>Alla trycker på röda knappen! <b>${e.pressed} av ${e.of}</b></p>`
+          : e.kind === 'swap'
+            ? '<span class="ico">🔄</span><h1>Byte!</h1><p>Panelerna byter plats. Du får någon annans knappar.</p>'
+            : '<span class="ico">💥</span><h1>PANG!</h1><p>Maskinen kokade över. Den startar om med nya paneler.</p>'
+    );
+  }
+
   // ---------- Bombdesarmeringen ----------
   function updateBomb(s) {
     const r = s.round;
@@ -1006,6 +1099,8 @@
         }`;
       case 'emoji':
         return `${'ABCD'[d.choice]}. ${esc(round.options[d.choice])} ${d.right ? `<span class="ok">rätt</span>` : `<span class="bad">fel</span>`} <span class="soft">· ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} s</span>`;
+      case 'maskin':
+        return `<b>${d.score}</b> <span class="soft">· ${d.done} tryck, ${d.given} rop, ${d.wrong} fel</span>`;
       case 'kanot':
       case 'bomb': {
         const t = round.teams[d.team];
@@ -1133,6 +1228,11 @@
       const sub = !w ? '' : best.finished ? `I mål på ${secs(best.ms)} sekunder.` : `Lag ${esc(w.name)} kom längst, ${Math.round(best.x)} av ${r.length} meter.`;
       left = `<h2><span class="mark">${title}</span></h2><p class="fact">${sub}</p>
         <div class="lab-wrap mini"><canvas id="river"></canvas></div>`;
+    } else if (r.type === 'maskin') {
+      const worst = [...s.results.rows].filter((x) => x.detail && x.detail.wrong > 1).sort((a, b) => b.detail.wrong - a.detail.wrong)[0];
+      left = `<h2><span class="mark">${r.booms ? `Maskinen small ${r.booms === 1 ? 'en gång' : `${r.booms} gånger`}!` : 'Maskinen höll!'}</span></h2>
+        <p class="fact">Ni klarade ${r.total} order tillsammans.${worst ? ` Flest fel tryck: ${esc(worst.emoji)} ${esc(worst.name)}, ${worst.detail.wrong} stycken.` : ''}</p>
+        <div class="mx-boiler small">${boilerSvg()}</div>`;
     } else if (r.type === 'bomb') {
       const order = r.teams.map((t) => ({ t, pr: r.progress[t.id] })).sort((a, b) => b.pr.defused - a.pr.defused || a.pr.booms - b.pr.booms);
       const best = order[0];
@@ -1191,6 +1291,7 @@
         .bindTooltip(`${esc(row.name)}: ${fmt(row.detail.km)} km`, { permanent: s.results.rows.length <= 4, direction: 'right', className: 'pin-label', offset: [14, 0] });
     }
     setTimeout(() => {
+      if (map.gone) return;
       map.invalidateSize();
       map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 6, animate: false });
     }, 50);

@@ -202,6 +202,24 @@ function play(room, p, key, r) {
       };
       return later(room, p, key, rand(4000, 9000), cutLoop);
     }
+    case 'maskin': {
+      // Botar hör allt men är lite långsamma: efter en stund trycker de rätt, och ibland fel.
+      const scale = Number(process.env.TIME_SCALE || 1);
+      const loop = () => {
+        if (`${room.phase}:${room.roundIndex}` !== key || !r.machine) return;
+        const m = r.machine;
+        if (m.event) {
+          if (m.event.kind === 'alarm' && chance(0.6)) room.machineAct(p.id, { alarm: true });
+        } else {
+          const mine = m.controls.filter((c) => c.owner === p.id);
+          const asked = [...m.orders.values()].filter((o) => mine.some((c) => c.id === o.control));
+          if (asked.length) room.machineAct(p.id, { id: asked[0].control, value: asked[0].value });
+          else if (chance(0.06)) room.machineAct(p.id, { id: pickOne(mine).id, value: 1 });
+        }
+        setTimeout(loop, rand(1500, 4500) * scale);
+      };
+      return later(room, p, key, rand(2000, 5000) * scale, loop);
+    }
     case 'king': {
       const text = pickOne(KING_WORDS);
       return later(room, p, key, rand(3000, 9000), () => room.answer(p.id, { text }));

@@ -274,6 +274,7 @@
     if (s.phase === 'play' && s.round && s.round.type === 'labyrint') return updateLabyrint(s);
     if (s.phase === 'play' && s.round && s.round.type === 'kanot') return updateKanot(s);
     if (s.phase === 'play' && s.round && s.round.type === 'bomb') return updateBomb(s);
+    if (s.phase === 'play' && s.round && s.round.type === 'maskin') return updateMaskin(s);
     if (s.phase === 'reveal' || s.phase === 'warmup-reveal') {
       const b = $('#next');
       if (b && s.me.pressedNext) {
@@ -366,6 +367,7 @@
     if (r.type === 'zoom') return playZoom(s);
     if (r.type === 'emoji') return playChoice(s);
     if (r.type === 'bomb') return playBomb(s);
+    if (r.type === 'maskin') return playMaskin(s);
   }
 
   // Zoomen: skriv vilket djur det är. Tre gissningar, svaret rättas direkt.
@@ -811,6 +813,129 @@
       </div>`;
   }
 
+  // Maskinrummet: ordern överst gäller oftast någon annans panel. Ens egen panel ligger under.
+  function playMaskin(s) {
+    if (!s.round.panel) return waitingScreen('Maskinrummet', 'Titta på TV:n.');
+    app.innerHTML = `
+      <div class="mx-order" id="mxo"><p class="mx-k">Ropa ut!</p><p class="mx-t" id="mxt"></p><div class="mx-bar"><i id="mxb"></i></div></div>
+      <div class="mx-panel" id="mxp"></div>
+      <p class="mx-foot"><span id="mxs"></span><span id="mxl"></span></p>
+      <div class="mx-over" id="mxe" hidden></div>`;
+    const panel = $('#mxp');
+    const lock = (ms) => {
+      if (!(ms > 0)) return;
+      ui.lockUntil = performance.now() + ms;
+      panel.classList.remove('locked');
+      void panel.offsetWidth;
+      panel.classList.add('locked');
+      $('#mxl').textContent = 'Fel! Det har ingen ropat.';
+      clearTimeout(ui.lockT);
+      ui.lockT = setTimeout(() => {
+        panel.classList.remove('locked');
+        const l = $('#mxl');
+        if (l) l.textContent = '';
+      }, ms);
+      ui.timeouts.push(ui.lockT);
+    };
+    ui.lock = lock;
+    panel.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button[data-id]');
+      if (!b) return;
+      e.preventDefault();
+      if (ui.lockUntil && performance.now() < ui.lockUntil) return;
+      b.classList.add('down');
+      setTimeout(() => b.classList.remove('down'), 140);
+      const box = b.closest('.mx-c');
+      socket.emit('player:machine', { id: b.dataset.id, value: b.dataset.v ? Number(b.dataset.v) : undefined }, (res) => {
+        if (!res) return;
+        if (res.ok) {
+          if (navigator.vibrate) navigator.vibrate(40);
+          box.classList.remove('hit');
+          void box.offsetWidth;
+          box.classList.add('hit');
+        } else {
+          if (navigator.vibrate) navigator.vibrate([90, 40, 90]);
+          lock(res.lockMs);
+        }
+      });
+    });
+    panel.addEventListener('contextmenu', (e) => e.preventDefault());
+    $('#mxe').addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('#mxred')) return;
+      e.preventDefault();
+      if (navigator.vibrate) navigator.vibrate(60);
+      socket.emit('player:machine', { alarm: true });
+    });
+    lock(s.round.lockMs);
+    updateMaskin(s);
+  }
+
+  function updateMaskin(s) {
+    const r = s.round;
+    if (!r.panel || !$('#mxp')) return playMaskin(s);
+    // Panelen byggs bara om när den har bytts, annars ändras lägena på plats så att inga tryck tappas.
+    const key = r.panel.map((c) => c.id).join();
+    if (ui.panelKey !== key) {
+      ui.panelKey = key;
+      $('#mxp').innerHTML = r.panel
+        .map((c) => {
+          if (c.kind === 'button') return `<div class="mx-c"><button data-id="${c.id}" class="mx-btn"><small>${esc(c.verb)}</small>${esc(c.name)}</button></div>`;
+          if (c.kind === 'switch') return `<div class="mx-c"><button data-id="${c.id}" class="mx-sw"><span>${esc(c.name)}</span><i></i><b></b></button></div>`;
+          return `<div class="mx-c wide"><span class="mx-n">${esc(c.name)}</span><div class="mx-dial">${Array.from({ length: r.dialMax }, (_, i) => `<button data-id="${c.id}" data-v="${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
+        })
+        .join('');
+    }
+    for (const c of r.panel) {
+      if (c.kind === 'switch') {
+        const b = app.querySelector(`.mx-sw[data-id="${c.id}"]`);
+        b.classList.toggle('on', c.value);
+        b.querySelector('b').textContent = c.value ? 'PÅ' : 'AV';
+      }
+      if (c.kind === 'dial') app.querySelectorAll(`.mx-dial [data-id="${c.id}"]`).forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === c.value));
+    }
+    $('#mxs').textContent = `${r.score} poäng`;
+    const o = r.order;
+    const orderKey = `${o ? o.n : 0}|${r.event ? 1 : 0}`;
+    if (ui.orderKey !== orderKey) {
+      const isNew = ui.orderN !== (o && o.n);
+      ui.orderKey = orderKey;
+      ui.orderN = o && o.n;
+      $('#mxt').textContent = o ? o.text : 'Vänta på nästa order…';
+      const bar = $('#mxb');
+      bar.style.transition = 'none';
+      bar.style.width = o ? `${(o.msLeft / o.ms) * 100}%` : '0';
+      if (o && !r.event) {
+        void bar.offsetWidth;
+        bar.style.transition = `width ${o.msLeft}ms linear`;
+        bar.style.width = '0';
+      }
+      if (isNew && o && o.prev) {
+        const box = $('#mxo');
+        box.classList.remove('done', 'missed');
+        void box.offsetWidth;
+        box.classList.add(o.prev);
+      }
+    }
+    const e = r.event;
+    const over = $('#mxe');
+    const html = !e
+      ? ''
+      : e.kind === 'alarm'
+        ? e.mine
+          ? `<p class="big-ico">🚨</p><h1 class="title-sm">Bra!</h1><p class="lead">${e.pressed} av ${e.of} har tryckt.${e.pressed < e.of ? ' Skrik på de andra!' : ''}</p>`
+          : '<h1 class="title-sm">LARM!</h1><button id="mxred">TRYCK!</button><p class="lead">Alla måste trycka</p>'
+        : e.kind === 'swap'
+          ? '<p class="big-ico">🔄</p><h1 class="title-sm">Panelerna byter plats!</h1><p class="lead">Du får någon annans knappar.</p>'
+          : '<p class="big-ico">💥</p><h1 class="title-sm">PANG!</h1><p class="lead">Maskinen kokade över och startar om. Ni får nya paneler.</p>';
+    if (over.dataset.html !== html) {
+      if (html && !over.dataset.html && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      over.dataset.html = html;
+      over.innerHTML = html;
+      over.hidden = !html;
+      over.className = `mx-over ${e ? e.kind : ''}`;
+    }
+  }
+
   function playKing(s) {
     const r = s.round;
     app.innerHTML = `
@@ -1134,6 +1259,7 @@
           ? `Ni paddlade i mål på ${(d.ms / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} sekunder.`
           : `Ni hann ${d.dist} av ${r.length} meter.`;
       }
+      if (r.type === 'maskin') what = `Du fick ${d.score} poäng i maskinen: ${d.done} rätt tryck, ${d.given} lyckade rop${d.alarms ? ` och ${d.alarms} larm` : ''}. ${d.wrong ? `${d.wrong} fel tryck.` : 'Inget fel tryck!'}`;
       if (r.type === 'bomb') what = `Ni desarmerade ${d.defused} ${d.defused === 1 ? 'bomb' : 'bomber'} och det small ${d.booms} ${d.booms === 1 ? 'gång' : 'gånger'}.`;
       if (r.type === 'labyrint') {
         what = d.finished

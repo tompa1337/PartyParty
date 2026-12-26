@@ -169,7 +169,10 @@
     map.getContainer().style.background = '#16123a';
     map.setView([30, 10], 1);
     L.polyline([[0, -180], [0, 180]], { color: '#3a3378', weight: 1, dashArray: '4 6', interactive: false }).addTo(map);
+    // Hoppar man vidare innan kartan är klar är den redan borttagen, då ska inget ritas.
+    map.on('unload', () => (map.gone = true));
     loadWorld().then((geo) => {
+      if (map.gone) return;
       L.geoJSON(geo, {
         interactive: false,
         style: { color: '#7a6fd0', weight: 0.7, fillColor: '#2c2660', fillOpacity: 1 },

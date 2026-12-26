@@ -13,6 +13,7 @@ const puzzles = require('../content/puzzles');
 const M = require('./maze');
 const K = require('./kanot');
 const B = require('./bomb');
+const X = require('./maskin');
 const TW = require('./twemoji');
 const zoomAnimals = require('../content/zoom');
 const knownAnimals = require('../content/djurlista');
@@ -44,6 +45,7 @@ const DUR = {
   emojiGrace: 7000,
   bomb: 150000,
   bombFlash: 1500,
+  maskin: X.ROUND,
   kingVote: 30000,
   warmup: 20000,
   reveal: 30000,
@@ -58,6 +60,7 @@ const MAZE_W = 17;
 const MAZE_H = 10;
 const BALL_SPEED = 3.5; // rutor per sekund
 const MAZE_TICK = 50; // ms mellan varje fysiksteg
+const MACHINE_TICK = 100; // ms mellan kontrollerna i Maskinrummet
 const TEAM_COLORS = [
   { color: '#ffb547', name: 'Orange' },
   { color: '#4fe3b0', name: 'Gröna' },
@@ -131,6 +134,16 @@ const SEGMENTS = {
       'Ni spelar i lag om två, lagen lottas',
       'En ser bomben och klipper. Den andra har manualen och säger vilken tråd. Ni byter efter varje bomb',
       'Flest desarmerade bomber vinner. Fel tråd får bomben att smälla',
+    ],
+  },
+  maskin: {
+    title: 'Maskinrummet',
+    rules: [
+      'Alla får en egen panel i mobilen med knappar, reglage och vred',
+      'Ordern överst på skärmen gäller oftast någon annans panel. Ropa ut den så att alla hör!',
+      'Ropar någon efter en sak på din panel, tryck på den. Då får ni ett poäng var',
+      'Trycker du på något som ingen har bett om låser sig panelen en stund',
+      'Går larmet ska alla trycka på röda knappen. Ibland byter panelerna plats',
     ],
   },
   swipe: {
@@ -250,13 +263,17 @@ const spinStart = (picture) => Array.from({ length: SPIN_SIZE * SPIN_SIZE }, (_,
 const spinCorrect = (picture, rot) => picture.tiles.filter((i) => rot[i] === 0).length;
 
 // Alla delar i programordning. Uppvärmningen ligger utanför planen.
-const SEGMENT_ORDER = ['skiss', 'ordning', 'kanot', 'zoom', 'narmast', 'pussel', 'snurr', 'labyrint', 'emoji', 'swipe', 'bomb', 'king', 'final'];
+const SEGMENT_ORDER = ['skiss', 'ordning', 'kanot', 'zoom', 'narmast', 'pussel', 'snurr', 'labyrint', 'emoji', 'bomb', 'swipe', 'maskin', 'king', 'final'];
+
+// Delar som är pausade och inte kommer med i vanliga partier. Ta bort namnet härifrån (och lägg tillbaka
+// raden i private/test.html) för att slå på delen igen.
+const PAUSED = ['king'];
 
 // test = null för ett vanligt parti. I testläget: { segments: [...], humanIds: [...] }, en omgång per del.
 // mem = { seen: [...], used: [] }: seen är det TV:n redan spelat, used fylls med det som väljs nu.
 function buildPlan(playerIds = [], test = null, mem = null) {
   const plan = [];
-  const want = (type) => !test || test.segments.includes(type);
+  const want = (type) => (test ? test.segments.includes(type) : !PAUSED.includes(type));
   const n = (normal) => (test ? 1 : normal);
   if (want('skiss')) for (const lm of freshPick(landmarks, n(3), (x) => `skiss:${x.id}`, mem)) plan.push({ type: 'skiss', landmark: lm });
   if (want('ordning')) for (const items of pickInventionRounds(n(3), 5, mem)) plan.push({ type: 'ordning', items });
@@ -277,6 +294,7 @@ function buildPlan(playerIds = [], test = null, mem = null) {
     plan.push({ type: 'labyrint', maze: M.generate(MAZE_W, MAZE_H), teams: makeTeams(playerIds, metBefore) });
   }
   if (want('emoji')) for (const g of freshPick(emojiRiddles, n(3), (x) => `emoji:${x.answer}`, mem)) plan.push({ type: 'emoji', ...emojiRound(g) });
+  if (want('bomb') && even) plan.push({ type: 'bomb', teams: makeTeams(playerIds, metBefore) });
   if (want('swipe')) {
     const pair = freshPick(swipePairs, 1, (x) => `swipe:${x.id}`, mem)[0];
     const words = shuffle([
@@ -285,7 +303,7 @@ function buildPlan(playerIds = [], test = null, mem = null) {
     ]);
     plan.push({ type: 'swipe', pair, words });
   }
-  if (want('bomb') && even) plan.push({ type: 'bomb', teams: makeTeams(playerIds, metBefore) });
+  if (want('maskin') && playerIds.length >= 2) plan.push({ type: 'maskin' });
   if (want('king')) {
     // Kingen: en omgång per spelare. I testläget en omgång där du själv är kingen.
     const kings = test ? [(test.humanIds && test.humanIds[0]) || playerIds[0]].filter(Boolean) : shuffle(playerIds);
@@ -354,6 +372,7 @@ class Room {
     this.lastResults = null;
     this.seen = []; // nycklar för innehåll som redan spelats på TV:n, äldst först
     this.onPlayed = null; // anropas med nya nycklar när ett parti planerats
+    this.isLive = (id) => !!(this.players.get(id) || {}).connected;
   }
 
   // ---------- spelare ----------
@@ -640,6 +659,16 @@ class Room {
       case 'bomb':
         r.bombState = r.spec.teams.map(() => ({ idx: 0, defused: 0, booms: 0, lastAt: null, flash: null, bombs: [] }));
         this.setPhase('play', T(DUR.bomb), () => this.endPlay());
+        break;
+      case 'maskin':
+        r.machine = X.create([...this.players.keys()], now, SCALE);
+        X.tick(r.machine, now, this.isLive);
+        this.setPhase('play', T(DUR.maskin), () => this.endPlay());
+        clearInterval(this.loop);
+        this.loop = setInterval(() => {
+          if (this.phase !== 'play' || !this.round || this.round.type !== 'maskin') return clearInterval(this.loop);
+          if (X.tick(this.round.machine, Date.now(), this.isLive)) this.changed();
+        }, MACHINE_TICK);
         break;
       case 'labyrint': {
         const mz = r.spec.maze;
@@ -944,6 +973,16 @@ class Room {
     return { correct, right };
   }
 
+  // ---------- maskinrummet ----------
+
+  machineAct(playerId, d) {
+    const r = this.round;
+    if (this.phase !== 'play' || !r || r.type !== 'maskin') return null;
+    const res = d.alarm ? X.alarm(r.machine, playerId) : X.act(r.machine, playerId, d, Date.now(), this.isLive);
+    if (res) this.changed();
+    return res;
+  }
+
   // Kingen: varje spelare skickar vilka svar som betyder samma som kingens (yes)
   // och vilka som inte passar uppmaningen alls (bad). Man röstar inte på sitt eget svar.
   vote(playerId, data) {
@@ -1181,6 +1220,13 @@ class Room {
               detail: { team: t.id, defused: st.defused, booms: st.booms, mate: t.x === p.id ? t.y : t.x },
             };
           }
+          case 'maskin': {
+            const st = r.machine.stats.get(p.id);
+            if (!st) return { ...base, perf: -1e9, tiebreak: Infinity, detail: null };
+            // Flest poäng, sedan minst fel.
+            const score = X.points(st);
+            return { ...base, perf: score, tiebreak: st.wrong, detail: { score, done: st.done, given: st.given, alarms: st.alarms, wrong: st.wrong } };
+          }
           case 'labyrint': {
             const t = this.teamOf(p.id);
             if (!t) return { ...base, perf: -1e9, tiebreak: Infinity, detail: null };
@@ -1317,7 +1363,7 @@ class Room {
           const t = this.teamOf(p.id);
           return t && r.boats && r.boats[t.id].finishedAt ? 'done' : 'waiting';
         }
-        if (r.type === 'bomb') return null;
+        if (r.type === 'bomb' || r.type === 'maskin') return null;
         if (r.type === 'swipe') return a && a.finishedAt ? 'done' : 'waiting';
         return a && a.locked ? 'done' : 'waiting';
       }
@@ -1589,6 +1635,34 @@ class Room {
         }
         return o;
       }
+      case 'maskin': {
+        const o = { type: 'maskin' };
+        const m = r.machine;
+        if (!m || !(this.phase === 'play' || reveal)) return o;
+        const left = (until) => Math.max(0, until - now);
+        const live = m.ids.filter(this.isLive);
+        const e = m.event;
+        if (this.phase === 'play' && e) o.event = { kind: e.kind, msLeft: left(e.until), pressed: live.filter((id) => e.pressed.has(id)).length, of: live.length };
+        o.heat = Math.round(m.heat);
+        if (p) {
+          const st = m.stats.get(p.id);
+          if (this.phase !== 'play' || !st) return o;
+          const ord = m.orders.get(p.id);
+          if (ord) o.order = { n: ord.n, text: ord.text, ms: ord.ms, msLeft: left(e ? ord.until + now - e.from : ord.until), prev: ord.prev };
+          o.panel = m.controls.filter((c) => c.owner === p.id).map(({ id, kind, verb, name, value }) => ({ id, kind, verb, name, value }));
+          o.dialMax = X.DIAL_MAX;
+          o.score = X.points(st);
+          o.lockMs = left(st.lockUntil);
+          if (e) o.event.mine = e.pressed.has(p.id);
+        } else {
+          o.total = m.total;
+          o.booms = m.booms;
+          o.scores = Object.fromEntries([...m.stats].map(([id, st]) => [id, X.points(st)]));
+          // Botar kan inte ropa. I testläget visas deras ordrar på TV:n i stället.
+          if (this.test && !reveal) o.shouts = [...m.orders].filter(([id]) => (this.players.get(id) || {}).bot).map(([id, ord]) => ({ id, text: ord.text }));
+        }
+        return o;
+      }
       case 'labyrint': {
         const mz = spec.maze;
         const who = (id) => {
@@ -1685,4 +1759,4 @@ function pickKeys(obj, keys) {
   return Object.fromEntries(keys.map((k) => [k, obj[k]]));
 }
 
-module.exports = { SEEN_MAX, freshPick, Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED, spinStart, spinCorrect };
+module.exports = { SEEN_MAX, freshPick, Room, DUR, SEGMENTS, SEGMENT_ORDER, START_POINTS, buildPlan, scramble, correctTiles, neighbours, BLANK, makeTeams, BALL_SPEED, spinStart, spinCorrect, PAUSED };

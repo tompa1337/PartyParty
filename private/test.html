@@ -72,12 +72,14 @@
       ['emoji', 'Emojigåtan'],
       ['swipe', 'Höger eller vänster'],
       ['bomb', 'Bombdesarmeringen (lag)'],
-      ['king', 'Kingen'],
+      ['maskin', 'Maskinrummet'],
       ['final', 'Finalen'],
     ];
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem('pp-test-setup') || '{}'); } catch {}
-    const chosen = new Set(saved.segments || SEGMENTS.map((s) => s[0]));
+    // Delar som har kommit till sedan sist kryssas i från början, annars missar man dem.
+    const known = new Set(saved.known || (saved.segments ? SEGMENTS.map((s) => s[0]).filter((x) => !['snurr', 'maskin'].includes(x)) : []));
+    const chosen = new Set(SEGMENTS.map((s) => s[0]).filter((x) => !known.has(x) || saved.segments.includes(x)));
     const botsCount = Number.isInteger(saved.bots) ? saved.bots : 2;
 
     document.getElementById('segs').innerHTML = SEGMENTS.map(([id, name]) =>
@@ -93,7 +95,7 @@
       const segments = boxes().filter((b) => b.checked).map((b) => b.value);
       if (!segments.length) { document.getElementById('start').textContent = 'Välj minst en del först'; return; }
       const bots = Number(document.querySelector('#bots input:checked').value);
-      try { localStorage.setItem('pp-test-setup', JSON.stringify({ segments, bots })); } catch {}
+      try { localStorage.setItem('pp-test-setup', JSON.stringify({ segments, bots, known: SEGMENTS.map((s) => s[0]) })); } catch {}
       sessionStorage.removeItem('pp-tv-test-room');
       location.href = '/?test=' + encodeURIComponent(JSON.stringify({ segments, bots }));
     };

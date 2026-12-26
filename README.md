@@ -29,10 +29,12 @@ I **finalen** är det fem snabba frågor. Snabbast rätt svar får 100 × antal 
 | Snurrpusslet | 1 | En djurbild i 4 × 4 brickor som ligger på rätt plats men är snurrade. Tryck för att vrida ett kvarts varv. Snabbast löst vinner, hinner ingen vinner flest brickor rätt vända |
 | Labyrinten | 1 | Bara med jämnt antal spelare. Lagen om två lottas. Alla lag kör samma labyrint på TV:n, en i laget styr bollen vänster–höger och den andra upp–ner. Först i mål vinner, annars laget närmast målet. Lagkamraterna delar på poängen |
 | Emojigåtan | 3 | En saga, film, barnvisa eller ett ordspråk som emojis. Fler emojis dyker upp hela tiden så att det blir lättare och lättare. Rätt svar vinner, och tidigt slår sent |
-| Höger eller vänster | 1 | 20 ord på 30 sekunder. Flest rätt vinner. Fel svar skakar och spärrar en sekund |
 | Bombdesarmeringen | 1 | Lag om två. En ser bomben (trådar och serienummer) och klipper, den andra har manualen och säger vilken tråd. Rollerna byts efter varje bomb. Flest desarmerade på 2,5 minut vinner, fel tråd smäller |
-| Kingen | en per spelare | Alla blir kingen en gång. Kingen skriver det hen tror att någon annan skriver: +100 per träff. De som skrev samma får −100, alla andra +100. Svar som inte är exakt samma röstar de andra om: Annat, Samma eller Passar inte. Röstar majoriteten att ett svar inte passar uppmaningen blir det −100 |
+| Höger eller vänster | 1 | 20 ord på 30 sekunder. Flest rätt vinner. Fel svar skakar och spärrar en sekund |
+| Maskinrummet | 1 | Alla får en panel med knappar, reglage och vred. Ordern överst i mobilen gäller oftast någon annans panel, så man ropar ut den. Rätt tryck ger ett poäng till både den som ropade och den som tryckte. Trycker man på något som ingen har ropat låser sig panelen en stund. Ibland går larmet (alla trycker på röda knappen) och ibland byter panelerna plats. Blir trycket för högt smäller maskinen och startar om. Flest poäng efter 100 sekunder vinner. Funkar även med udda antal |
 | Finalen | 5 | Frågor med fyra svar. Svara snabbt och rätt |
+
+**Kingen** är pausad och är inte med i spelet. Koden finns kvar: ta bort `'king'` ur `PAUSED` i `server/game.js` och lägg tillbaka raden i `private/test.html` för att slå på den igen.
 
 På TV:n går man vidare med **Enter**, mellanslag eller knappen Nästa. Annars går spelet vidare när alla tryckt Nästa i mobilen.
 
@@ -60,7 +62,7 @@ En egen sida för att snabbt prova spelet. Bara den som har lösenordet kommer �
 3. Välj vilka delar som ska vara med och hur många botar (0–5) som ska spela med dig, och tryck **Starta testrummet**.
 
 I testläget:
-- Varje del har bara **en omgång**, och i Kingen är det du som är kingen.
+- Varje del har bara **en omgång**. I Maskinrummet visas botarnas ordrar på TV:n, eftersom de inte kan ropa.
 - Det räcker med en spelare. Gå med från mobilen eller öppna länken under QR-koden i en ny flik.
 - **Enter** på TV:n hoppar till nästa steg, även mitt i en del. Botar som inte hunnit svara svarar då direkt.
 - TV:n visar *Testläge* i övre kanten.
@@ -100,7 +102,8 @@ Allt innehåll ligger i `content/` och är lätt att bygga ut:
 - `swipe.js`: kategoripar med ord. Orden ska kunna förväxlas, men inget ord får innehålla kategorins namn eller passa på båda sidorna
 - `final.js`: finalfrågor med kategori och fyra alternativ
 - `warmup.js`: uppvärmningsfrågor (används bara om man väljer Uppvärmning på testsidan)
-- `king.js`: uppmaningar till Kingen
+- `maskin.js`: knapparna, reglagen och vreden i Maskinrummet. Alla namn måste vara olika
+- `king.js`: uppmaningar till Kingen (pausad)
 - `zoom.js`: djuren i Zoomen, med `alt` för andra svar som också godkänns. `img` är bildens namn i `public/animals` och `focus` punkten zoomen startar i
 - `djurlista.js`: andra djur som folk kan skriva i Zoomen, så att ett fel djur inte tas för ett stavfel
 - `snurr.js`: djurbilderna i Snurrpusslet och vilka brickor som går att snurra
@@ -116,6 +119,7 @@ server/scoring.js  poängräkning
 server/maze.js     Labyrinten: slumpad labyrint och bollens rörelse
 server/kanot.js    Kanotracet: banan och kanotens rörelse
 server/bomb.js     Bombdesarmeringen: bomber, regler och manual
+server/maskin.js   Maskinrummet: paneler, ordrar, larm och tryck
 server/bots.js     botar för testläget
 private/test.html  testsidan (skyddas av TEST_PASSWORD)
 public/            TV-vy (tv.html) och mobilvy (play.html)
@@ -125,6 +129,7 @@ test/test-mode.js  testsidan och testläget
 test/labyrint.js   Labyrinten: lag, rörelse och poäng
 test/lagspel.js    Kanotracet och Bombdesarmeringen
 test/djur.js       rättningen i Zoomen
+test/maskin.js     Maskinrummet
 test/tillbaka.js   Redo, komma tillbaka och gå med sent
 test/variation.js  att spelat innehåll inte upprepas
 ```

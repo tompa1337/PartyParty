@@ -13,7 +13,11 @@ function started(n, segments) {
   const room = new Room('TIL', () => {});
   const ps = EMOJIS.slice(0, n).map((emoji, i) => room.addOrRejoin({ name: 'S' + i, emoji }).player);
   room.startGame();
-  if (segments) room.plan = buildPlan(ps.map((p) => p.id)).filter((x) => segments.includes(x.type));
+  // Kingen är pausad i vanliga partier men ska fortfarande fungera, så den hämtas ur testläget.
+  if (segments) {
+    const ids = ps.map((p) => p.id);
+    room.plan = [...buildPlan(ids), ...buildPlan(ids, { segments: ['king'] })].filter((x) => segments.includes(x.type));
+  }
   clearTimeout(room.timer);
   room.roundIndex = -1;
   room.nextRound();
@@ -67,7 +71,7 @@ const stop = (room) => {
   }
 
   // 3. Går man med mitt i en omgång väntar man till nästa och stör inte den som pågår.
-  for (const type of ['narmast', 'swipe', 'pussel', 'snurr', 'zoom', 'skiss', 'ordning', 'emoji', 'king', 'final', 'kanot', 'labyrint', 'bomb']) {
+  for (const type of ['narmast', 'swipe', 'pussel', 'snurr', 'zoom', 'skiss', 'ordning', 'emoji', 'king', 'final', 'kanot', 'labyrint', 'bomb', 'maskin']) {
     const { room, ps } = started(4, [type, 'narmast']);
     while (room.round.type !== type) {
       room.startRound();
@@ -107,7 +111,7 @@ const stop = (room) => {
     assert(!room.plan.find((x) => x.type === 'kanot').teams.some((t) => t.x === a.id || t.y === a.id), 'det pågående racet rörs inte');
     const b = room.addOrRejoin({ name: 'Ny 2', emoji: '🐯' }).player;
     assert.deepStrictEqual(lab().sort(), [...ps.map((p) => p.id), a.id, b.id].sort(), 'sex spelare: alla är med');
-    assert.strictEqual(room.plan.filter((x) => x.type === 'king').length, 6, 'de nya får också vara kingen');
+    assert.strictEqual(room.plan.filter((x) => x.type === 'king').length, 3, 'de nya får också vara kingen');
     room.endPlay();
     room.nextRound();
     assert.strictEqual(room.phase, 'segment-intro');

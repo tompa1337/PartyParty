@@ -272,3 +272,34 @@ body.tv.wide #rail-wrap { display: none; }
 .intro-foot .again .qr { flex: none; width: 8.4rem; height: 8.4rem; padding: .5rem; background: #f7f3ff; border-radius: 14px; }
 .intro-foot .again .qr img { width: 100%; height: 100%; display: block; }
 .pl .st.soon { color: var(--soft); font-size: 1rem; }
+
+/* Maskinrummet */
+.mx-stage { position: relative; display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr); gap: 2.6rem; align-items: center; flex: 1; min-height: 0; }
+.mx-boiler svg { display: block; width: 100%; max-height: 66vh; overflow: visible; }
+.mx-boiler.small { max-width: 20rem; }
+.mx-needle { transform-origin: 200px 235px; transform: rotate(-84deg); transition: transform .5s cubic-bezier(.3, 1.6, .5, 1); }
+.mx-steam circle { fill: rgba(255, 255, 255, 0.5); opacity: 0; }
+.mx-stage.warm .mx-steam circle { animation: steam 1.6s ease-out infinite; }
+.mx-stage.hot .mx-steam circle { animation-duration: .8s; }
+.mx-stage.hot .mx-boiler { animation: rattle .18s linear infinite; }
+.mx-fire { transform-origin: 200px 426px; animation: fire .5s ease-in-out infinite alternate; }
+@keyframes steam { 0% { opacity: 0; transform: translateY(10px); } 25% { opacity: .8; } 100% { opacity: 0; transform: translateY(-80px); } }
+@keyframes rattle { 0%, 100% { transform: translate(-3px, 1px) rotate(-.4deg); } 50% { transform: translate(3px, -1px) rotate(.4deg); } }
+@keyframes fire { from { transform: scaleY(.85); } to { transform: scaleY(1.08); } }
+.mx-total { font-size: 1.8rem; font-weight: 600; margin: 1.4rem 0; }
+.mx-total b { font-family: var(--display); font-weight: 800; font-size: 3.6rem; color: var(--good); }
+.mx-total .bad { margin-left: 1.4rem; font-weight: 800; }
+.mx-shouts { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.4rem; }
+.mx-shouts .chip { padding: .5rem 1rem; border-radius: 999px; font-size: 1.25rem; }
+.mx-event { position: absolute; inset: -1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 28px; z-index: 5; }
+.mx-event[hidden] { display: none; }
+.mx-event .ico { font-size: 9rem; line-height: 1; }
+.mx-event h1 { font-size: 8rem; margin: 1rem 0; }
+.mx-event p { font-size: 2.2rem; margin: 0; }
+.mx-event.alarm { background: #780c1e; animation: siren .5s linear infinite alternate; }
+.mx-event.swap { background: #342682; }
+.mx-event.boom { background: #300e1a; }
+.mx-event.boom h1 { color: var(--bad); }
+.mx-event.swap .ico { animation: spin 1s linear infinite; }
+@keyframes siren { from { background: #780c1e; } to { background: #c81830; } }
+@keyframes spin { to { transform: rotate(360deg); } }

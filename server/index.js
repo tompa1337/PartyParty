@@ -213,6 +213,7 @@ io.on('connection', (socket) => {
   socket.on('player:steer', forPlayer((d) => room.steer(playerId, d)));
   socket.on('player:guess', forPlayer((d) => room.zoomGuess(playerId, d)));
   socket.on('player:paddle', forPlayer((d) => room.paddle(playerId, d)));
+  socket.on('player:machine', forPlayer((d) => room.machineAct(playerId, d)));
   socket.on('player:cut', forPlayer((d) => room.cut(playerId, d)));
 
   socket.on('disconnect', () => {

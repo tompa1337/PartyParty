@@ -43,7 +43,7 @@ function hello(cookie, test) {
   const direct = await get('/test.html');
   assert.notStrictEqual(direct.status, 200, 'testsidan får inte gå att nå som vanlig fil');
 
-  const segments = ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final'];
+  const segments = ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'maskin', 'king', 'final'];
 
   // 2. Utan inloggning blir det ett vanligt rum även om man ber om testläge
   const fake = await hello(null, { segments, bots: 3 });
@@ -90,14 +90,14 @@ function hello(cookie, test) {
           s.emit('player:answer', { text: 'Näsa' });
         }
         // Pussel och Höger eller vänster hoppas över med Enter på TV:n.
-        if (t === 'pussel' || t === 'snurr' || t === 'swipe') setTimeout(() => tv.s.emit('host:next'), 50);
+        if (t === 'pussel' || t === 'snurr' || t === 'swipe' || t === 'maskin') setTimeout(() => tv.s.emit('host:next'), 50);
       }
     });
   });
 
-  // 3 spelare (udda) ger inga lagspel: 10 delar med en omgång var.
-  assert.strictEqual(room.plan.length, 10, 'en omgång per del');
-  for (const t of ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final']) assert(types.has(t), `${t} spelades inte`);
+  // 3 spelare (udda) ger inga lagspel: 11 delar med en omgång var.
+  assert.strictEqual(room.plan.length, 11, 'en omgång per del');
+  for (const t of ['warmup', 'skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'maskin', 'king', 'final']) assert(types.has(t), `${t} spelades inte`);
   assert.strictEqual(final.standings.length, 3);
 
   // 4. Bara några delar valda, utan uppvärmning

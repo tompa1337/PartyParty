@@ -14,6 +14,7 @@ const seenTypes = new Set();
 let puzzleSolvedRows = 0;
 const kingRounds = new Set();
 let sawVote = false;
+let machineHits = 0;
 const ordningRounds = new Set();
 const introRounds = new Set();
 const introPresses = new Map();
@@ -37,6 +38,7 @@ function bot(name, code, behaviour, emoji) {
         s.close();
         return resolve(st);
       }
+      latest.set(s, st);
       if (done.has(key)) {
         // Swipe skickas ord för ord.
         if (st.phase === 'play' && st.round && st.round.type === 'swipe') swipeStep(s, st, behaviour);
@@ -95,6 +97,7 @@ function bot(name, code, behaviour, emoji) {
             for (const tile of path) await new Promise((res) => s.emit('player:puzzle', { tile }, res));
           })();
         }
+        if (t === 'maskin') playMachine(s, st.roundIndex);
         if (t === 'king') {
           kingRounds.add(st.roundIndex);
           // Kingen skriver "Näsa", övriga blandar exakt samma, en böjning och något annat.
@@ -110,6 +113,31 @@ function bot(name, code, behaviour, emoji) {
     });
     s.on('connect_error', reject);
   });
+}
+
+// Maskinrummet: spelarna "hör" varandra genom en gemensam lista med allas ordrar.
+const latest = new Map();
+const shouted = new Map();
+async function playMachine(s, roundIndex) {
+  for (;;) {
+    const st = latest.get(s);
+    if (!st || st.phase !== 'play' || st.roundIndex !== roundIndex) return shouted.delete(s);
+    const r = st.round;
+    if (r.order) shouted.set(s, r.order.text);
+    if (r.event) {
+      if (r.event.kind === 'alarm') s.emit('player:machine', { alarm: true });
+    } else {
+      for (const text of [...shouted.values()]) {
+        const c = r.panel.find((x) => text.includes(x.name));
+        if (!c) continue;
+        const value = c.kind === 'dial' ? Number(text.slice(-1)) : undefined;
+        const res = await new Promise((ok) => s.emit('player:machine', { id: c.id, value }, ok));
+        if (res && res.ok) machineHits++;
+        break;
+      }
+    }
+    await new Promise((ok) => setTimeout(ok, 15));
+  }
 }
 
 // Pusslet: kortaste lösningen med bredden-först-sökning (högst 181 440 lägen).
@@ -176,13 +204,15 @@ function swipeStep(s, st, behaviour) {
 
   assert.strictEqual(final.standings.length, N);
   assert(!seenPhases.has('warmup'), 'vanliga partier ska inte ha uppvärmningsfrågan');
-  for (const t of ['skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'king', 'final']) assert(seenTypes.has(t), `segment ${t} spelades inte`);
+  for (const t of ['skiss', 'ordning', 'zoom', 'narmast', 'pussel', 'snurr', 'emoji', 'swipe', 'maskin', 'final']) assert(seenTypes.has(t), `segment ${t} spelades inte`);
   for (const ph of ['countdown', 'segment-intro', 'round-ready', 'play', 'reveal', 'podium']) {
     assert(seenPhases.has(ph), `fas ${ph} saknas`);
   }
   assert(final.standings.every((s) => s.points >= 0));
   assert.strictEqual(ordningRounds.size, 3, 'Ordningen ska ha tre omgångar');
-  assert.strictEqual(kingRounds.size, N, 'Kingen ska ha en omgång per spelare');
+  assert.strictEqual(kingRounds.size, 0, 'Kingen är pausad');
+  assert(!seenPhases.has('vote') && !sawVote, 'ingen omröstning när Kingen är pausad');
+  assert(machineHits > 5, `spelarna ska klara order i Maskinrummet (${machineHits})`);
   assert(!seenPhases.has('bet'), 'satsningen är borttagen');
   assert(lastTv && lastTv.qr && lastTv.qr.startsWith('data:image/png'), 'QR saknas på TV:n');
 

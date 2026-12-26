@@ -75,7 +75,11 @@
       .nudge button { padding: 10px 0; }
       .result-big { font-size: 54px; }
       .fact-box { padding: 7px; }
-      .pad { min-height: 150px; }`;
+      .pad { min-height: 150px; }
+      .intro-foot { margin-bottom: -8px; }
+      .mx-order { padding: 6px 12px 12px; }
+      .mx-t { font-size: 22px; min-height: 1.3em; }
+      .mx-panel { grid-auto-rows: minmax(50px, 1fr); }`;
     spela.addEventListener('load', () => {
       const d = spela.contentDocument;
       if (!d || !d.head || !spela.src) return;
